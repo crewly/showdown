@@ -67,12 +67,13 @@ export class Match {
     this.spawn(s);
     return s;
   }
-  begin() { this.round = 0; this.loser = -1; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.startBuild(-1); }
+  begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
   info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
   /** How many placed objects this player may keep. */
-  cap(s: Seat) { return RULES.maxObjects + (s.id === this.loser ? 1 : 0); }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
-  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round }); }
+  cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
+  private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
 
   // ---------- messages ----------
@@ -92,7 +93,7 @@ export class Match {
       case 'load': {
         const l = validLoadout(m.l);
         if (l) { s.load = m.l.skins ? l : { ...l, skins: s.load.skins }; // a new loadout without skins keeps the old ones
-          if (this.phase === 'build') this.equip(s); }
+          if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
@@ -172,15 +173,28 @@ export class Match {
     s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
-  private startBuild(loser: number) {
-    this.round++; this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0; this.world.gateOn = true;
+  overtime = false; // tied one win short of the match. The arena starts empty again
+  /** Opens the next round: with a build phase when one is due, otherwise straight to the countdown. */
+  private nextRound() {
+    this.round++;
+    const last = this.need() - 1, fresh = !this.overtime && last > 0 && this.seats.every((s) => s.score === last);
+    if (fresh) { this.overtime = true; this.clearAll(); }
+    this.reset();
+    if (fresh || (!this.overtime && (this.round - 1) % RULES.buildEvery === 0)) this.startBuild(); else this.startLive();
+    this.seatsChanged();
+  }
+  private reset() {
+    this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0;
     for (const o of [...this.objects.values()]) if (o.until) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
+    for (const s of this.seats) { s.ready = false; s.spent.clear(); s.placeCredit = 5; }
+  }
+  private startBuild() {
+    this.world.gateOn = true;
     for (const s of this.seats) {
-      s.ready = false; s.spent.clear(); s.placeCredit = 5;
-      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (s.id === loser ? RULES.loserBonus : 0);
+      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0);
       this.spawn(s);
     }
-    this.setPhase('build', RULES.buildTime); this.seatsChanged();
+    this.setPhase('build', RULES.buildTime);
   }
   private startLive() {
     this.world.gateOn = false;
@@ -194,9 +208,7 @@ export class Match {
     this.history.push({ win, why, time: RULES.roundTime - this.left + this.over });
     this.all({ k: 'round', win, why });
     this.setPhase('over', RULES.roundEndTime); this.seatsChanged();
-    this.loser = win < 0 ? -1 : 1 - win;
   }
-  private loser = -1;
   forfeit(s: Seat) { const w = 1 - s.id; if (this.phase === 'done' || !this.seats[w]) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); this.seats[w].score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
   need() { return Math.ceil(this.opts.rounds / 2); }
 
@@ -209,7 +221,7 @@ export class Match {
     else if (this.phase === 'count' && this.left <= 0) this.setPhase('live', RULES.roundTime);
     else if (this.phase === 'over' && this.left <= 0) {
       if (this.seats.some((s) => s.score >= this.need())) { this.setPhase('done', 0); this.seatsChanged(); this.opts.onDone?.(this.seats[0].score > this.seats[1].score ? 0 : 1); }
-      else this.startBuild(this.loser);
+      else this.nextRound();
     }
     this.fields = [];
     for (const e of this.ents) if (e.k === 'gravity' || e.k === 'pad') this.fields.push({ k: e.k, x: e.x, y: e.y, z: e.z, yaw: e.yaw });

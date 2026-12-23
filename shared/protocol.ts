@@ -30,8 +30,8 @@ export type Ev =
   | { k: 'round'; win: number; why: string } | { k: 'phasechange'; ph: Phase } | { k: 'zone' };
 
 export type ServerMsg =
-  | { t: 'full'; you: number; map: string; rounds: number; round: number; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
-  | { t: 'seats'; seats: SeatInfo[]; round: number }
+  | { t: 'full'; you: number; map: string; rounds: number; round: number; ot: boolean; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
+  | { t: 'seats'; seats: SeatInfo[]; round: number; ot: boolean }
   | { t: 's'; k: number; a: number; me: PState; op: Rival | null; en: EntNet[]; ev: Ev[]; ph: Phase; tl: number; zp: [number, number]; zo: boolean; pr: number }
   | { t: 'pong'; c: number }
   | { t: 'err'; why: string };
