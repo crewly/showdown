@@ -1,11 +1,49 @@
-// Every number that shapes how the game feels lives here. MOVE can be edited live from the tuning panel.
+// Every number that shapes how the game feels lives here, except the weapons. MOVE can be edited live from the tuning panel.
 export const TICK = 64;
 export const DT = 1 / TICK;
 
-// Distances are in Source units (1 unit is about 1 inch; a player is 72 tall).
-export const HULL = { half: 16, stand: 72, duck: 54, eyeStand: 64, eyeDuck: 46, step: 18 };
+// Distances are in Source units (1 unit is about 1 inch; a player is 72 tall). lean: how far a full lean moves the head.
+export const HULL = { half: 16, stand: 72, duck: 54, eyeStand: 64, eyeDuck: 46, step: 18, lean: 15, leanDrop: 3 };
 
-export const MOVE = {
+/** Heavy boots: you go where you push, jumping gains nothing, and the weapon has to come up before it fires. */
+const GROUNDED = {
+  aiming: 1, // 1: every gun aims down its sights and hip fire is loose. 0: the weapons of the arena feel
+  maxSpeed: 225, // ground speed with the blade out; weapons scale it
+  accelerate: 9, // ground acceleration
+  friction: 7.5,
+  stopSpeed: 90, // friction treats slower movement as at least this fast, which gives crisp stops
+  sideMul: 0.9, // sideways and backwards are slower than forwards
+  backMul: 0.8,
+  airControl: 1.6, // steering in the air. It never adds speed. 0 switches to the air-strafing rules below
+  airAccelerate: 40,
+  airWishCap: 30, // the Source rule that makes air-strafing work: only 30 u/s may be added along the wish direction
+  gravity: 800,
+  jumpSpeed: 262, // about 43 units high
+  landTime: 0.32, // after a jump: slow feet, and no second jump
+  sprintMul: 1.42,
+  sprintIn: 0.18, // seconds until the weapon is fully lowered. Raising it again is set per weapon
+  walkMul: 0.5, // the quiet walk: no footsteps
+  duckMul: 0.48,
+  duckTime: 0.17,
+  slideMinSpeed: 235,
+  slideBoost: 395, // with the blade out; weapons scale it
+  slideTime: 0.62,
+  slideFriction: 1.15,
+  slideCooldown: 1.6,
+  lean: 1, // 1: Q and E lean around corners
+  leanTime: 0.2, // seconds to lean fully, or to come back
+  leanMul: 0.72, // speed kept while leaning
+  vaultHeight: 56, // highest cover to climb over. 0 switches climbing off
+  vaultSpeed: 185,
+  bhopMaxSpeed: 330, // speed kept through a landing jump is limited to this
+  autoBhop: 0, // 1: holding jump hops again on landing. 0: needs a fresh press
+  dashSpeed: 640,
+  dashTime: 0.17,
+};
+export type MoveConfig = typeof GROUNDED;
+/** The first version of the game: momentum, bunny hops and air-strafing. Kept to compare, in matches against bots. */
+const ARENA_MOVE: MoveConfig = {
+  ...GROUNDED, aiming: 0, vaultHeight: 0, lean: 0, airControl: 0, sideMul: 1, backMul: 1, landTime: 0, duckTime: 0.11, sprintIn: 0,
   maxSpeed: 250, // ground speed with the blade out; weapons scale it
   accelerate: 7, // ground acceleration
   friction: 5.6,
@@ -27,7 +65,9 @@ export const MOVE = {
   dashSpeed: 640,
   dashTime: 0.17,
 };
-export type MoveConfig = typeof MOVE;
+export const FEELS = { grounded: GROUNDED as MoveConfig, arena: ARENA_MOVE }; export type Feel = keyof typeof FEELS;
+/** What the match runs on right now. Change it through applyMove in attachments.ts, so the weapons follow. */
+export const MOVE: MoveConfig = { ...GROUNDED };
 
 export const RULES = {
   buildTime: 30,

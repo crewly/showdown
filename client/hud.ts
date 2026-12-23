@@ -1,7 +1,7 @@
 // Everything drawn over the 3D view during a match.
 import * as T from 'three';
 import { CHARACTERS } from '../shared/characters.ts';
-import { RULES } from '../shared/config.ts';
+import { RULES, MOVE } from '../shared/config.ts';
 import { GADGETS } from '../shared/gadgets.ts';
 import { clamp, wrap } from '../shared/math.ts';
 import { BUILD_KINDS, OBJECTS } from '../shared/objects.ts';
@@ -37,7 +37,7 @@ export class Hud {
   private g: Game | null = null;
   private buttons() {
     const b = (id: string, label: string, size: number, right: number, bottom: number, a: Parameters<Input['button']>[1], mode: 'hold' | 'tap' | 'toggle' = 'hold') => { const e = h('div', `tb ${id}`, label, this.touch); e.style.cssText = `width:${size}px;height:${size}px;${right >= 0 ? `right:calc(${right}px + env(safe-area-inset-right))` : `left:calc(${-right}px + env(safe-area-inset-left))`};bottom:${bottom}px`; if (a) this.input.button(e, a, mode); this.tb[id] = e; return e; };
-    b('fire', 'Fire', 84, 74, 62, 'fire'); b('jump', 'Jump', 62, 12, 20, 'jump'); b('crouch', 'Crouch', 58, 84, 4, 'crouch'); b('alt', 'Scope', 54, 14, 92, 'alt', 'toggle'); b('reload', 'Reload', 50, 166, 40, 'reload', 'tap'); b('swap', 'Swap', 50, 170, 98, null as never);
+    b('fire', 'Fire', 84, 74, 62, 'fire'); b('jump', 'Jump', 62, 12, 20, 'jump'); b('crouch', 'Crouch', 58, 84, 4, 'crouch'); b('leanL', 'Lean left', 58, -14, 200, 'leanL', 'toggle'); b('leanR', 'Lean right', 58, -84, 200, 'leanR', 'toggle'); b('alt', 'Aim', 54, 14, 92, 'alt', 'toggle'); b('reload', 'Reload', 50, 166, 40, 'reload', 'tap'); b('swap', 'Swap', 50, 170, 98, null as never);
     b('g1', '', 58, 120, 158, 'g1'); b('g2', '', 58, 54, 164, 'g2'); b('ability', '', 62, 4, 222, 'ability'); b('ult', '', 60, 72, 228, 'ult');
     this.tap(this.tb.swap, () => { const g = this.g; if (g?.me) this.input.slot = g.me.slot === 0 ? 1 : 0; });
     b('place', 'Place', 84, 30, 84, null as never); b('turnb', 'Rotate', 58, 122, 100, null as never); b('sell', 'Remove', 58, 40, 178, null as never); b('kitb', 'Loadout', 60, -14, 200, null as never); b('readyb', 'Ready', 60, -86, 200, null as never);
@@ -58,7 +58,7 @@ export class Hud {
     for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
     if (b) this.onBuild();
     if (b) this.banner(g.ot ? 'Overtime' : `Round ${g.round}`, g.ot ? 'The arena is empty again. Build for the last round' : 'Build your side of the arena', g.ot ? 3 : 1.8); if (g.phase === 'count') this.banner(`Round ${g.round}`, g.ot ? 'Overtime. Winner takes the match' : `First to ${Math.ceil(g.rounds / 2)}`, 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
-    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
+    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['leanL', 'leanR']) this.tb[id].classList.toggle('hide', b || !MOVE.lean); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }
   private when(g: Game) { const n = g.buildIn(); return n === null ? 'Overtime' : `Next build: round ${g.round + n + 1}`; }
   /** A round banner is on screen, so tips wait. */
@@ -84,9 +84,9 @@ export class Hud {
     if (t) { this.tb.alt.classList.toggle('hide', !w.zoom || g.phase === 'build'); if (!w.zoom && this.lastWeapon) this.tb.alt.classList.remove('on'); }
     if (g.phase === 'build') { const n = g.count(); set(E.cnt, `budget left, ${n} of ${g.seats[g.you]?.cap ?? RULES.maxObjects} placed`); set(E.why, g.ghostWhy); }
     // The crosshair opens as wide as the real shot cone, so it never lies about accuracy
-    const sc = w.sight === 'tube' && p.scope >= 0.85, hip = w.id === 'longrifle', dot = w.sight === 'dot' && p.scope >= 0.6; E.scope.classList.toggle('hide', !sc || !p.alive); const c = this.s.cross, px = (r: number) => (Math.tan(r) / Math.tan((g.cam.fov * Math.PI) / 360)) * (H / 2), sp = Math.hypot(p.vx, p.vz);
-    const full = px(currentSpread(p)), rest = px(spreadOf(w, 0, true, p.duck, 0, p.scope)), noBloom = px(spreadOf(w, sp, p.ground, p.duck, 0, p.scope)), want = hip || dot ? 0 : (w.pellets > 1 ? rest : 0) + (c.move ? noBloom - rest : 0) + (c.fire ? full - noBloom : 0); this.xgap += (want - this.xgap) * Math.min(1, dt * 30);
-    const dpr = Math.min(3, devicePixelRatio || 1), vis = p.alive && g.phase !== 'build' && !sc, key = `${vis}|${Math.round(this.xgap * 4)}|${dpr}|${p.sprint}|${hip}|${dot}|${JSON.stringify(c)}`;
+    const sc = w.sight === 'tube' && p.scope >= 0.85, hip = w.id === 'longrifle', dot = w.sight === 'dot' && p.scope >= 0.6, iron = !w.sight && w.aimMove !== undefined && p.scope >= 0.6; E.scope.classList.toggle('hide', !sc || !p.alive); const c = this.s.cross, px = (r: number) => (Math.tan(r) / Math.tan((g.cam.fov * Math.PI) / 360)) * (H / 2), sp = Math.hypot(p.vx, p.vz);
+    const full = px(currentSpread(p)), rest = px(spreadOf(w, 0, true, p.duck, 0, p.scope)), noBloom = px(spreadOf(w, sp, p.ground, p.duck, 0, p.scope)), want = hip || dot ? 0 : (w.pellets > 1 || w.aimMove !== undefined ? rest : 0) + (c.move ? noBloom - rest : 0) + (c.fire ? full - noBloom : 0); this.xgap += (want - this.xgap) * Math.min(1, dt * 30);
+    const dpr = Math.min(3, devicePixelRatio || 1), vis = p.alive && g.phase !== 'build' && !sc && !iron, key = `${vis}|${Math.round(this.xgap * 4)}|${dpr}|${p.sprint}|${hip}|${dot}|${JSON.stringify(c)}`;
     if (key !== this.xk) { this.xk = key; const v = E.cross as HTMLCanvasElement; if (v.width !== 480 * dpr) v.width = v.height = 480 * dpr; this.cg.clearRect(0, 0, v.width, v.height); if (vis) drawCross(this.cg, dot ? { ...c, len: 0, dot: 4, color: '#ff4a34', opacity: 1 } : hip ? { ...c, len: 0, dot: Math.max(2, c.dot) } : p.sprint ? { ...c, opacity: c.opacity * 0.5 } : c, v.width / 2, v.height / 2, Math.min(200, Math.max(0, this.xgap)), dpr); }
     this.hm -= dt; E.hitm.style.opacity = this.hm > 0 ? '1' : '0'; E.hitm.style.transform = `scale(${1 + Math.max(0, this.hm) * 1.6})`; this.vigT *= Math.exp(-dt * 3); E.vig.style.opacity = String(Math.min(0.9, this.vigT) + (p.alive && p.hp < 30 ? 0.22 : 0));
     this.arcs = this.arcs.filter((a) => { a.t += dt; if (a.t > 1.1) { a.el.remove(); return false; } a.el.style.transform = `rotate(${(-wrap(a.a - this.input.yaw) * 180) / Math.PI}deg)`; a.el.style.opacity = String(1 - a.t / 1.1); return true; });
