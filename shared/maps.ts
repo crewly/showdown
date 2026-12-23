@@ -7,6 +7,7 @@ export interface MapDef {
   protect: Rect[]; // nothing may ever be placed here: spawns, doors, ramp ends, the zone
   critical: { x: number; y: number; z: number }[]; // must always stay reachable
   zone: { x: number; y: number; z: number };
+  open?: boolean; // practice only: placed things may close a route
   look: { sun: number; sky: number; haze: number; floor: number; wall: number; accent: number; prop: number };
 }
 

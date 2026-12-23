@@ -4,7 +4,7 @@ import { ABILITY_LESSONS, PASSIVE_LESSONS, ULTIMATE_LESSONS } from './lessons-ch
 import { GADGET_LESSONS } from './lessons-gadgets.ts';
 import { CHARACTERS, CHAR_IDS } from './characters.ts';
 import { OPTICS, STOCK } from './attachments.ts';
-import { MOVE, RULES } from './config.ts';
+import { RULES } from './config.ts';
 import { EAST, harass, watch, WEST, type Drill, type Lesson, type Spot, type Step } from './drill.ts';
 import { GADGETS, GADGET_IDS, type GadgetId } from './gadgets.ts';
 import { OBJECTS } from './objects.ts';
@@ -34,45 +34,12 @@ const basics: Lesson = {
 };
 
 // ---------- movement ----------
-const fast = (d: Drill) => d.speed / d.full;
-const opposes = (d: Drill, vx: number, vz: number) => { // is the player pushing against this velocity?
-  const p = d.p, f = (d.holds(B.FWD) ? 1 : 0) - (d.holds(B.BACK) ? 1 : 0), r = (d.holds(B.RIGHT) ? 1 : 0) - (d.holds(B.LEFT) ? 1 : 0), s = Math.sin(p.yaw), c = Math.cos(p.yaw);
-  return (-s * f + c * r) * vx + (-c * f - s * r) * vz < -20;
-};
-/** Watches for a clean stop: from a run to still, by pushing the other way. */
-function stops(d: Drill) {
-  const p = d.p; if (fast(d) > 0.8) { d.mem.vx = p.vx; d.mem.vz = p.vz; d.mem.ranAt = d.tick; d.mem.braked = 0; }
-  if (d.mem.ranAt && opposes(d, d.get('vx'), d.get('vz'))) d.mem.braked = 1;
-  if (d.mem.ranAt && fast(d) < 0.3) { if (d.get('braked') && d.tick - d.mem.ranAt < 20) { d.add('stops'); d.mem.cleanAt = d.tick; } else d.mem.lazyAt = d.tick; d.mem.ranAt = 0; }
-}
-const aimMeter = (d: Drill) => ({ label: d.steady ? 'Accurate' : 'Too fast to aim', value: Math.min(1, fast(d)), good: d.steady });
-const mid = { x: 0, z: Y.hop.z, yaw: EAST };
-const stop: Lesson = {
-  id: 'stop', name: 'Stop, then shoot', line: 'Stop on the spot, so your first bullet lands.', map: Y.id, from: mid, load: { primary: 'carbine' },
-  steps: [
-    { say: 'Run sideways with {left} or {right} and shoot at the target without stopping.', why: 'Watch where your bullets go.', start: (d) => d.rivalAt({ x: 520, z: Y.hop.z, yaw: WEST }), tick: (d) => { if (fast(d) > 0.6) d.add('n', d.shots()); }, done: (d) => d.get('n') / 6, meter: aimMeter },
-    { say: 'Now run sideways, then tap the opposite direction to stop dead. Do it three times.', why: 'Letting go is slower: you slide on for a moment.', tick: (d) => { const l = d.get('lazyAt'); stops(d); if (d.get('lazyAt') !== l) d.note = 'You let the run fade out. Tap the opposite direction.'; }, done: (d) => d.get('stops') / 3, meter: aimMeter },
-    { say: 'Put it together. Run, stop, shoot: hit the target three times this way.', start: (d) => d.rivalAt({ x: 520, z: Y.hop.z, yaw: WEST }), tick: (d) => { stops(d); if (d.ev('hit').length && d.steady && d.tick - d.get('cleanAt') < 45) { d.add('hits'); d.mem.cleanAt = -99; } }, done: (d) => d.get('hits') / 3, meter: aimMeter },
-  ],
-};
 const slideFrom = { x: Y.slide.start, z: Y.slide.z, yaw: EAST };
 const slide: Lesson = {
   id: 'slide', name: 'Slide', line: 'Go low without slowing down.', map: Y.id, from: slideFrom, load: { primary: 'smg' },
   steps: [
     { say: 'Sprint at the beam, then press {crouch} to slide under it.', start: (d) => { d.mark = { x: Y.slide.beams[0] + 90, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.slid = d.tick; if (d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') > 30) { d.back2(slideFrom); d.retry('That was a crouch. Reach full speed first, then press it late.'); } }, done: (d) => d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') <= 30 },
     { say: 'Slide again, then {jump} before it ends to carry on at full speed.', start: (d) => { d.mark = { x: Y.slide.beams[1] - 100, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.at = d.tick; }, done: (d) => !d.p.ground && d.p.vy > 100 && d.get('at') > 0 && d.tick - d.get('at') < 3 },
-  ],
-};
-const hopFrom = { x: Y.hop.start, z: Y.hop.z, yaw: EAST };
-const hopGoal = () => Math.round(Math.min(MOVE.bhopMaxSpeed * 0.95, MOVE.maxSpeed * MOVE.sprintMul * 1.06));
-/** Turns the player round near either end of the lane, so nobody hops into a wall. */
-const laneEnd = (d: Drill) => { if (d.p.x > 760 && d.p.vx > 0) { d.back2(hopFrom); d.mem.chain = 0; } };
-const hop: Lesson = {
-  id: 'hop', name: 'Bunny hop', line: 'Chain jumps, and gain speed in the air.', map: Y.id, from: hopFrom, slot: 2,
-  steps: [
-    { say: MOVE.autoBhop ? 'Run forward and hold {jump}. Hop four times without touching down in between.' : 'Run forward and press {jump} just as you land. Do it four times in a row.', tick: (d) => { laneEnd(d); const up = !d.p.ground; if (up && !d.get('was')) d.add('chain'); d.mem.was = +up; if (up) d.mem.air = d.tick; else if (d.tick - d.get('air') > 8) d.mem.chain = 0; }, done: (d) => d.get('chain') / 4 },
-    { say: 'Keep hopping, but let go of {fwd}. Hold {left} and turn left smoothly, then {right} and turn right.', touch: 'Keep Jump held. Push your left thumb straight left while you turn left smoothly, then straight right while you turn right.', why: 'In the air, forward does nothing. Moving and turning the same way adds speed.', tick: (d) => { laneEnd(d); if (!d.p.ground && d.p.slideT <= 0 && !d.holds(B.FWD)) { const g = d.speed - d.get('v'); if (g > 0 && g < 8 && d.get('v') > MOVE.maxSpeed * 0.6) d.add('gain', g); } d.mem.v = d.speed; }, done: (d) => d.get('gain') / 40, meter: (d) => ({ label: `${Math.round(d.speed)} speed`, value: d.speed / MOVE.bhopMaxSpeed, good: d.speed > MOVE.maxSpeed }) },
-    { say: 'Swap sides on every hop and get faster than any sprint.', touch: 'Swap sides on every hop and get faster than any sprint.', tick: (d) => { laneEnd(d); if (d.p.slideT > 0) d.mem.slid = d.tick + 200; }, done: (d) => (d.tick < d.get('slid') || d.speed < MOVE.maxSpeed ? 0 : Math.min(1, (d.speed - MOVE.maxSpeed) / (hopGoal() - MOVE.maxSpeed))), meter: (d) => ({ label: `${Math.round(d.speed)} of ${hopGoal()}`, value: d.speed / hopGoal(), good: d.speed >= hopGoal() }) },
   ],
 };
 const sneakFrom = { x: -420, z: Y.hop.z, yaw: EAST }, guard = { x: 130, z: Y.hop.z, yaw: EAST };
@@ -153,7 +120,7 @@ export const FIRST = { id: 'first', name: 'Your first match', line: 'A short mat
 export interface Group { id: string; name: string; text: string; lessons: (Lesson | typeof FIRST)[] }
 export const GROUPS: Group[] = [
   { id: 'start', name: 'Start here', text: 'Three minutes, then your first match. Everything else can wait.', lessons: [basics, FIRST] },
-  { id: 'move', name: 'Movement', text: 'What separates good players from new ones.', lessons: [stop, slide, hop, quiet] },
+  { id: 'move', name: 'Movement', text: 'What separates good players from new ones.', lessons: [slide, quiet] },
   { id: 'fight', name: 'Fighting', text: 'Bullets, cover and the capture zone.', lessons: [zone, recoil, cover, parts] },
   { id: 'char', name: 'Characters', text: 'Each has a passive that is always on, an ability and an ultimate.', lessons: CHAR_IDS.map(character) },
   { id: 'gad', name: 'Gadgets', text: 'You carry two. Learn to use each one and to beat it.', lessons: GADGET_IDS.map(gadget) },

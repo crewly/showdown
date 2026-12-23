@@ -26,6 +26,7 @@ function yard(): MapDef {
     id: Y.id, name: 'Practice yard', text: 'Lanes for running, shooting and trying things out.', hx, hz, brushes: d.brushes,
     spawns: [{ x: -780, z: Y.range.z, yaw: -Math.PI / 2 }, { x: 780, z: Y.range.z, yaw: Math.PI / 2 }],
     protect: [], critical: [{ x: 0, y: 0, z: Y.range.z }], zone: { x: 0, y: -60, z: Y.range.z }, // below the floor: no zone here
+    open: true, // the lanes are narrow, and a refused wall would leave a beginner stuck
     look: { sun: 0xfff0d2, sky: 0x74b4d8, haze: 0xe6e3d6, floor: 0xc3b79d, wall: 0x5f8f9a, accent: 0xe0903a, prop: 0xefe6d2 },
   };
 }
