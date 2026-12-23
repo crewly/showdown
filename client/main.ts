@@ -19,6 +19,7 @@ import { LocalLink, SocketLink, type Link } from './link.ts';
 import { buildBody, type Body } from './models.ts';
 import { ACTION_NAMES, isTouch, keyName, loadSettings, saveSettings, type Action } from './settings.ts';
 import { Stage, type Quality } from './stage.ts';
+import { startSurfaces } from './surfaces.ts';
 
 // Empty: this page has no server. "same": the server that sent the page. Otherwise the server's address.
 const SERVER = document.querySelector<HTMLMetaElement>('meta[name="showdown-server"]')?.content ?? '', ONLINE = !!SERVER, WS = SERVER === 'same' ? location.origin : SERVER;
@@ -32,7 +33,7 @@ useFits();
 const quality = (): Quality => (s.quality === 'auto' ? (touch || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high') : s.quality);
 let r: T.WebGLRenderer;
 try { r = new T.WebGLRenderer({ canvas, antialias: quality() === 'high' || devicePixelRatio < 2, powerPreference: 'high-performance' }); } catch { h('div', 'sheet', '', ui).append(h('div', 'card small', 'This browser has WebGL switched off, so the game cannot draw. Turn on hardware acceleration and reload.')); throw new Error('no webgl'); }
-r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
+r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; startSurfaces(r);
 const pm = new T.PMREMGenerator(r), env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
 let W = 0, H = 0; const resize = () => { W = innerWidth; H = innerHeight; r.setPixelRatio(Math.min(devicePixelRatio, quality() === 'high' ? 2 : 1.35)); r.setSize(W, H, false); }; addEventListener('resize', resize); resize();
 
