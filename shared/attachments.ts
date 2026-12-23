@@ -3,7 +3,7 @@
 import { DISC, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
 
 export type OpticId = 'std' | 'dot' | 'scope' | 'low';
-export type BarrelId = 'std' | 'comp' | 'long' | 'short' | 'quiet' | 'choke' | 'sawn' | 'brake' | 'light' | 'slick' | 'spring';
+export type BarrelId = 'std' | 'comp' | 'long' | 'short' | 'quiet' | 'choke' | 'sawn' | 'brake' | 'light' | 'tube' | 'stub';
 /** What is fitted to one weapon: a sight and a barrel. */
 export type Fit = readonly [OpticId, BarrelId];
 export interface Fits { primary: Fit; side: Fit }
@@ -17,7 +17,7 @@ const none = () => {};
 
 export const OPTICS: Record<OpticId, Part> = {
   std: { name: 'Standard sight', text: 'As the maker intended.', apply: none },
-  dot: { name: 'Red dot', text: 'A light zoom for tracking. You walk slower while aiming.', apply: (w) => { w.zoom = 1.3; w.sight = 'dot'; w.scopedSpread = w.spread * 0.85; w.scopeIn = 0.13; w.scopeSpeed = 0.7; w.holdScope = true; w.draw *= 1.12; } },
+  dot: { name: 'Red dot', text: 'A light zoom for tracking. You walk slower while aiming.', apply: (w) => { w.zoom = 1.3; w.sight = 'dot'; w.scopedSpread = w.spread * 0.85; w.scopeIn = 0.13; w.scopeSpeed = 0.8; w.holdScope = true; w.draw *= 1.12; } },
   scope: { name: 'Marksman scope', text: 'Holds a long angle. Heavy, and poor on the move.', apply: (w) => { w.zoom = 2; w.sight = 'tube'; w.scopedSpread = w.spread * 0.6; w.scopeIn = 0.22; w.scopeSpeed = 0.45; w.holdScope = true; w.draw *= 1.22; w.moveSpread *= 1.15; pace(w, -0.02); } },
   low: { name: 'Low scope', text: 'Opens fast and lets you keep moving. Gives up pinpoint shots.', apply: (w) => { w.zoom = 1.9; w.scopeIn = 0.12; w.scopeSpeed = 0.7; w.scopedSpread = 0.32; } },
 };
@@ -26,13 +26,13 @@ export const BARRELS: Record<BarrelId, Part> = {
   comp: { name: 'Compensator', text: 'Tames a long spray. The first shot is less exact.', apply: (w) => { kick(w, 0.75, 0.88); w.bloom *= 0.85; w.spread = w.spread * 1.25 + 0.1; w.moveSpread *= 1.15; } },
   long: { name: 'Long barrel', text: 'Exact single shots from further away. Slow to carry.', apply: (w) => { w.spread *= 0.65; reach(w, 1.25); w.draw *= 1.25; pace(w, -0.04); } },
   short: { name: 'Short barrel', text: 'Quick in the hand and on the move. Fades sooner and kicks more.', apply: (w) => { w.draw *= 0.75; pace(w, 0.03); w.moveSpread *= 0.8; reach(w, 0.75); w.spread = w.spread * 1.25 + 0.1; kick(w, 1.12, 1.12); } },
-  quiet: { name: 'Suppressor', text: 'No flash, no tracer, hard to place by ear. Every hit does less.', apply: (w) => { w.noise = 650; w.quiet = true; w.damage *= 0.93; reach(w, 0.75); w.draw *= 1.1; } },
+  quiet: { name: 'Suppressor', text: 'No flash, no tracer, hard to place by ear. Every hit does less.', apply: (w) => { w.noise = 650; w.quiet = true; w.damage *= 0.93; reach(w, 0.9); w.draw *= 1.1; } },
   choke: { name: 'Tight choke', text: 'A narrower pattern. Less forgiving up close, and slower to pump.', apply: (w) => { w.spread *= 0.74; w.interval *= 1.12; w.draw *= 1.12; } },
   sawn: { name: 'Sawn-off', text: 'Fast and wide. Useless past the doorway.', apply: (w) => { w.draw *= 0.7; pace(w, 0.04); w.spread *= 1.3; reach(w, 0.8); kick(w, 1.2, 1.2); } },
   brake: { name: 'Muzzle brake', text: 'Stay on the scope between shots. The shots come slower.', apply: (w) => { w.holdScope = true; kick(w, 0.6, 0.6); w.interval *= 1.14; } },
   light: { name: 'Light barrel', text: 'Lighter to run with. No longer shoots through metal.', apply: (w) => { w.draw *= 0.8; pace(w, 0.05); w.pen = Math.min(w.pen, 1.2); kick(w, 1.2, 1.2); } },
-  slick: { name: 'Slick rails', text: 'Faster discs for direct hits. They die after three bounces.', apply: (w) => { w.disc = { speed: DISC.speed * 1.3, bounces: 3 }; } },
-  spring: { name: 'Spring rails', text: 'Discs keep bouncing for longer. They fly slower.', apply: (w) => { w.disc = { speed: DISC.speed * 0.82, bounces: 8 }; } },
+  tube: { name: 'Long tube', text: 'Faster discs for direct hits. They die after three bounces.', apply: (w) => { w.disc = { speed: DISC.speed * 1.18, bounces: 3 }; } },
+  stub: { name: 'Cut-down tube', text: 'Discs keep bouncing for longer. They fly slower.', apply: (w) => { w.disc = { speed: DISC.speed * 0.82, bounces: 8 }; } },
 };
 
 /** What fits on each weapon. No part here may cancel the weakness that defines the weapon. */
@@ -44,7 +44,7 @@ export const FITS: Record<WeaponId, { optics: OpticId[]; barrels: BarrelId[] }> 
   smg: { optics: ['std', 'dot'], barrels: ['std', 'short', 'comp', 'quiet'] },
   carbine: { optics: ['std', 'dot', 'scope'], barrels: ['std', 'long', 'comp', 'quiet'] },
   longrifle: { optics: ['std', 'low'], barrels: ['std', 'brake', 'light'] },
-  ricochet: { optics: ['std', 'dot'], barrels: ['std', 'slick', 'spring'] },
+  ricochet: { optics: ['std', 'dot'], barrels: ['std', 'tube', 'stub'] },
   blade: { optics: ['std'], barrels: ['std'] },
 };
 export const STOCK: Fit = ['std', 'std'];

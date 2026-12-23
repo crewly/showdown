@@ -28,7 +28,16 @@ export const box = (p: T.Object3D, m: T.Material, w: number, h: number, d: numbe
 export const tube = (p: T.Object3D, m: T.Material, r: number, l: number, x = 0, y = 0, z = 0, r2 = r, seg = 14) => add(p, new T.CylinderGeometry(r2, r, l, seg), m, x, y, z, -Math.PI / 2);
 export const group = (p: T.Object3D, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.position.set(x, y, z); p.add(g); return g; };
 
-export interface Gun { root: T.Group; muzzle: T.Object3D; parts: Record<string, T.Object3D>; hand: [number, number, number]; off: [number, number, number] | null; pose: [number, number, number]; aim?: [number, number, number] } // aim: the point to look through, when a sight is fitted
+export interface Gun { root: T.Group; muzzle: T.Object3D; parts: Record<string, T.Object3D>; hand: [number, number, number]; off: [number, number, number] | null; pose: [number, number, number]; aim?: [number, number, number]; mount: [number, number]; bore: Bore }
+// aim: the point to look through, when a sight is fitted
+/** Bore height, where the barrel leaves the body, its radius, and where the standard barrel ends. */
+export interface Bore { y: number; z: number; r: number; end: number }
+/** Where parts attach. Keep these in step with the shapes in buildGun: a sight sits at [height, z] and a new barrel grows from bore.z. */
+const MOUNT: Record<WeaponId, [number, number]> = { revolver: [2, -1.6], pistol: [2.45, -0.9], autopistol: [2.45, -0.7], shotgun: [1.95, -2], smg: [2.35, -3], carbine: [2.65, -3.4], longrifle: [2.35, -2.8], ricochet: [2.55, -7.4], blade: [0, 0] };
+const BORE: Record<WeaponId, Bore> = {
+  revolver: { y: 1.75, z: -3.6, r: 0.62, end: -11.8 }, pistol: { y: 1.75, z: -6.6, r: 0.42, end: -7.6 }, autopistol: { y: 1.75, z: -6.1, r: 0.42, end: -8 }, shotgun: { y: 1.55, z: -4.6, r: 0.72, end: -21.5 }, smg: { y: 1.3, z: -7.8, r: 0.6, end: -13.1 },
+  carbine: { y: 1.2, z: -14.8, r: 0.42, end: -22.4 }, longrifle: { y: 1.75, z: -6.6, r: 0.55, end: -28.9 }, ricochet: { y: 1, z: -6.5, r: 0.95, end: -10 }, blade: { y: 0, z: 0, r: 0, end: 0 },
+};
 const ACCENT: Record<WeaponId, number> = { revolver: 0xc98b3c, pistol: 0x2f8f8a, autopistol: 0xe3b52f, shotgun: 0xb4482f, smg: 0x3f7fb5, carbine: 0x6e7d4a, longrifle: 0x8a5a3a, ricochet: 0xe8623a, blade: 0xe9e2d2 };
 
 export function buildGun(id: WeaponId): Gun {
@@ -89,7 +98,7 @@ export function buildGun(id: WeaponId): Gun {
     }
   }
   const muzzle = group(root, ...mz);
-  return { root, muzzle, parts, hand, off, pose };
+  return { root, muzzle, parts, hand, off, pose, mount: MOUNT[id], bore: BORE[id] };
 }
 
 export interface Body { root: T.Group; update(dt: number, s: BodyState): void; setGun(w: WeaponId, fit?: Fit): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void }

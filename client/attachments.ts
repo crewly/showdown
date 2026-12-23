@@ -6,16 +6,11 @@ import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { h } from './hud.ts';
 import { box, buildGun, DARK, group, LIGHT, paint, STEEL, tube, type Gun } from './models.ts';
 
-/** Where a sight sits: height of the mounting surface and distance along the gun. */
-const MOUNT: Record<WeaponId, [number, number]> = { revolver: [2.0, -1.6], pistol: [2.45, -0.9], autopistol: [2.45, -0.7], shotgun: [1.95, -2], smg: [2.35, -3], carbine: [2.65, -3.4], longrifle: [2.35, -2.8], ricochet: [2.55, -7.4], blade: [0, 0] };
-/** Bore height, where the barrel leaves the body, its radius, and where the standard one ends. */
-const BORE: Record<WeaponId, [number, number, number, number]> = { revolver: [1.75, -3.6, 0.62, -11.8], pistol: [1.75, -6.6, 0.42, -7.6], autopistol: [1.75, -6.1, 0.42, -8], shotgun: [1.55, -4.6, 0.72, -21.5], smg: [1.3, -7.8, 0.6, -13.1], carbine: [1.2, -14.8, 0.42, -22.4], longrifle: [1.75, -6.6, 0.55, -28.9], ricochet: [1, 0, 0, -10], blade: [0, 0, 0, 0] };
-
 let glass: T.MeshStandardMaterial | null = null;
 const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false }));
 
-function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
-  const [y, z] = MOUNT[id], g = group(gun.parts.slide ?? gun.root, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3);
+function addOptic(gun: Gun, o: OpticId, trim: T.Material) {
+  const [y, z] = gun.mount, g = group(gun.parts.slide ?? gun.root, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3);
   if (o === 'dot') {
     box(g, dark, 1.2, 0.4, 2.6, 0, 0.2, 0); for (const s of [-1, 1]) box(g, dark, 0.2, 1.7, 0.9, s * 0.95, 1.2, -0.5, 0, 0.06); box(g, dark, 2.1, 0.2, 0.9, 0, 2.1, -0.5, 0, 0.06); box(g, trim, 1.9, 0.3, 0.3, 0, 0.5, 0.95, 0, 0.06);
     const p = new T.Mesh(new T.PlaneGeometry(1.7, 1.55), lens()); p.position.set(0, 1.25, -0.6); g.add(p); const d = new T.Mesh(new T.SphereGeometry(0.07, 8, 6), paint(0xff4a34, 0.4, 0, 1.8)); d.position.set(0, 1.25, -0.55); g.add(d);
@@ -28,7 +23,7 @@ function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
 }
 
 function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, trim: T.Material) {
-  const [y, z0, r, end] = BORE[id], g = group(gun.root), steel = STEEL(), dark = DARK(), light = LIGHT();
+  const { y, z: z0, r, end } = gun.bore, g = group(gun.root), steel = STEEL(), dark = DARK(), light = LIGHT();
   const pipe = (rad: number, a: number, e: number, m: T.Material = steel, r2 = rad) => tube(g, m, rad, a - e, 0, y, (a + e) / 2, r2);
   let tip = end;
   const post = (z: number) => { if (id === 'revolver' || id === 'shotgun') box(g, dark, 0.2, 0.55, 0.6, 0, y + r + 0.35, z); };
@@ -43,8 +38,8 @@ function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, trim: T.Material) {
     case 'sawn': tip = -14.2; pipe(r, z0, tip); rib(tip); pipe(r * 1.06, tip + 0.35, tip, trim); break;
     case 'brake': tip = end - 1.6; pipe(r, z0, end + 2.6); pipe(0.8, end + 3, end + 2.4, trim); for (const q of [1.7, -0.2]) box(g, dark, 2.5, 1.5, 1.3, 0, y, end + q, 0, 0.3); pipe(0.62, end + 2.4, tip, dark); break;
     case 'light': tip = -21.5; pipe(r * 0.85, z0, tip); for (let i = 0; i < 5; i++) pipe(r * 1.05, -12.4 - i * 1.5, -12.8 - i * 1.5, dark); pipe(r * 1.15, tip + 0.7, tip, trim); break;
-    case 'slick': tip = -13; for (const s of [-1.5, 1.5]) { box(g, light, 0.45, 0.3, 12.6, s, 1, -6.5); box(g, trim, 0.55, 0.9, 0.5, s, 1, -12.6); } break;
-    case 'spring': tip = -10; for (const s of [-1.5, 1.5]) { box(g, steel, 0.3, 0.25, 9, s, 1, -4.8); for (let i = 0; i < 9; i++) tube(g, i % 4 ? light : trim, 0.42, 0.28, s * 1.2, 1, -1.2 - i * 0.95); } break;
+    case 'tube': tip = end - 5; pipe(r, z0, tip); for (let i = 0; i < 3; i++) pipe(r * 1.08, z0 - 1.5 - i * 1.6, z0 - 2 - i * 1.6, dark); pipe(r * 1.12, tip + 0.8, tip, trim); break;
+    case 'stub': tip = z0 + (end - z0) * 0.6; pipe(r, z0, tip); pipe(r * 1.12, tip + 0.7, tip, trim); break;
   }
   gun.parts.barrel = g; gun.muzzle.position.set(0, y, tip - 0.2);
 }
@@ -52,7 +47,7 @@ function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, trim: T.Material) {
 /** Puts the chosen parts on a gun from buildGun. `accent` may come from a skin and only colors the trim rings. */
 export function fitGun(gun: Gun, id: WeaponId, fit: Fit = STOCK, accent?: T.Material): Gun {
   const trim = accent ?? paint(0x8b949a, 0.35, 0.6);
-  if (fit[0] !== 'std') { gun.parts.sight?.removeFromParent(); addOptic(gun, id, fit[0], trim); }
+  if (fit[0] !== 'std') { gun.parts.sight?.removeFromParent(); addOptic(gun, fit[0], trim); }
   if (fit[1] !== 'std') { gun.parts.tip?.removeFromParent(); addBarrel(gun, id, fit[1], trim); }
   for (const p of [gun.parts.optic, gun.parts.barrel]) if (p) p.userData.noSkin = true;
   return gun;
