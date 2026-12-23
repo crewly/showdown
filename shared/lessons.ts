@@ -123,7 +123,7 @@ const zone: Lesson = {
 
 // ---------- one lesson per weapon ----------
 const WEAPON_EXTRA: Partial<Record<WeaponId, (w: WeaponDef) => Step[]>> = {
-  ricochet: () => [{ say: 'Bounce a round off a wall. Every bounce makes it hit harder.', start: (d) => { d.back2({ ...A, yaw: EAST - 0.5 }); }, done: (d) => d.ents.some((e) => e.k === 'disc' && e.o === 0 && e.bounces! >= 1) }],
+  ricochet: () => [{ say: 'Bounce a round off a wall. It can reach a rival around a corner.', start: (d) => { d.back2({ ...A, yaw: EAST - 0.5 }); }, done: (d) => d.ents.some((e) => e.k === 'disc' && e.o === 0 && e.bounces! >= 1) }],
   blade: () => [],
 };
 function gun(id: WeaponId): Lesson {

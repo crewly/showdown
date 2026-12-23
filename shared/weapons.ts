@@ -89,11 +89,11 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 /** How each gun handles when aiming down sights is the main way to shoot. Every gun keeps its job:
  *  the Ratchet stays good on the move, the Lancer rewards stopping, the Doorman works from the hip. Heavy guns come up slower. */
 const AIMED: Partial<Record<WeaponId, Partial<WeaponDef>>> = {
-  carbine: { spread: 2.3, zoom: 1.25, scopedSpread: 0.12, aimMove: 2.6, scopeIn: 0.24, scopeSpeed: 0.55, sprintOut: 0.22, holdScope: true, blurb: 'Stop, aim, win. Learn the spray and it pays you back.' },
-  smg: { spread: 1.35, zoom: 1.15, scopedSpread: 0.35, aimMove: 0.55, scopeIn: 0.17, scopeSpeed: 0.8, sprintOut: 0.14, holdScope: true, blurb: 'Quick to aim, and good on the move. Fades past mid range.' },
-  shotgun: { zoom: 1.1, scopedSpread: 2.1, aimMove: 0.3, scopeIn: 0.2, scopeSpeed: 0.7, sprintOut: 0.17, holdScope: true, blurb: 'Owns a doorway from the hip. Loads shell by shell, so you can stop early.' },
-  longrifle: { spread: 5, aimMove: 5, scopeIn: 0.34, scopeSpeed: 0.42, sprintOut: 0.3 },
-  ricochet: { spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.22, scopeSpeed: 0.65, sprintOut: 0.2, holdScope: true },
+  carbine: { interval: 0.1, spread: 2.3, zoom: 1.25, scopedSpread: 0.12, aimMove: 2.6, scopeIn: 0.24, scopeSpeed: 0.55, sprintOut: 0.22, holdScope: true, blurb: 'Stop, aim, win. Learn the spray and it pays you back.' },
+  smg: { spread: 1.35, zoom: 1.15, scopedSpread: 0.6, aimMove: 0.7, scopeIn: 0.17, scopeSpeed: 0.8, sprintOut: 0.14, holdScope: true, blurb: 'Quick to aim, and good on the move. Fades past mid range.' },
+  shotgun: { damage: 18, interval: 0.65, spread: 1.9, zoom: 1.1, scopedSpread: 1.5, aimMove: 0.3, scopeIn: 0.15, scopeSpeed: 0.7, sprintOut: 0.17, holdScope: true, blurb: 'Owns a doorway from the hip. Loads shell by shell, so you can stop early.' },
+  longrifle: { interval: 1.1, spread: 9, aimMove: 2.5, scopeIn: 0.21, scopeSpeed: 0.42, sprintOut: 0.3 },
+  ricochet: { damage: 100, reload: 0.95, blurb: 'One round at a time. A direct hit kills, and it bounces around corners.', spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.22, scopeSpeed: 0.65, sprintOut: 0.2, holdScope: true },
   revolver: { spread: 1.7, zoom: 1.2, scopedSpread: 0.1, aimMove: 1.8, scopeIn: 0.19, scopeSpeed: 0.7, sprintOut: 0.15, holdScope: true },
   pistol: { spread: 0.9, zoom: 1.15, scopedSpread: 0.28, aimMove: 0.5, scopeIn: 0.13, scopeSpeed: 0.85, sprintOut: 0.1, holdScope: true },
   autopistol: { spread: 1.3, zoom: 1.1, scopedSpread: 0.8, aimMove: 0.6, scopeIn: 0.13, scopeSpeed: 0.82, sprintOut: 0.1, holdScope: true },
