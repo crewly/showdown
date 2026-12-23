@@ -4,7 +4,7 @@
 .lk-stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}.lk-stage:active{cursor:grabbing}.lk.opening:not(.out) .lk-stage{cursor:crosshair}
 .lk-panel{position:absolute;top:0;right:0;bottom:0;width:min(440px,46vw);background:var(--ink);padding:clamp(12px,2.8vh,26px) max(22px,env(safe-area-inset-right,0px)) 26px 22px;overflow-y:auto;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:var(--line) transparent;display:flex;flex-direction:column;gap:11px;transition:transform .24s var(--snap)}
 .lk.opening .lk-panel{transform:translateX(102%);visibility:hidden;transition:transform .24s var(--snap),visibility 0s .24s}
-.lk-panel>*{flex:none}.lk-panel h2{font:900 clamp(30px,6vh,46px)/.9 var(--disp);font-stretch:80%;text-transform:uppercase}.lk-panel h3{font:900 23px/1 var(--disp);font-stretch:84%;text-transform:uppercase;margin-top:8px}.lk .go.lk-done{font-size:23px}.lk-open{margin:0 5px;font-size:clamp(26px,5.4vh,42px)!important}
+.lk-panel>*{flex:none}.lk-panel h2{font:900 clamp(30px,6vh,46px)/.9 var(--disp);font-stretch:80%;text-transform:uppercase}.lk-panel h3{font:900 23px/1 var(--disp);font-stretch:84%;text-transform:uppercase;margin-top:8px}.lk .go.lk-done{font-size:23px}.lk-open{margin:0 5px;font-size:clamp(22px,4.6vh,34px)!important}
 .lk-meter{flex:none;height:14px;background:var(--line);transform:skewX(var(--lean));margin:0 2px;overflow:hidden}.lk-meter i{display:block;height:100%;width:0;background:var(--strike)}
 .lk-sub{font-size:15px;color:var(--dim)}.lk-warn{background:var(--strike);color:var(--ink);font-weight:600;padding:10px 13px;font-size:15px}
 .lk-gun>b{display:block;font:900 20px/1.2 var(--disp);font-stretch:84%;text-transform:uppercase;margin-bottom:5px}

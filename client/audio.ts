@@ -74,13 +74,13 @@ export class Sound {
   /** Pointing at a control: a dry fingernail on steel, 12 ms, far below everything else. on: the choice already made sounds a shade lower. */
   uiTick(on = false) {
     if (!this.ctx) return; const t = this.ctx.currentTime; if (t - this.tickAt < 0.028) return; this.tickAt = t; const o = this.direct, v = (on ? 0.82 : 1) * (0.985 + Math.random() * 0.03);
-    this.hiss(o, t, 'bandpass', 5200 * v, 3600 * v, 2.2, 0.012, 0.2, 0.0004); this.tone(o, t, 'triangle', 2350 * v, 1500 * v, 0.011, 0.075, 0.0004);
+    this.hiss(o, t, 'bandpass', 5200 * v, 3600 * v, 2.2, 0.012, 0.6, 0.0004); this.tone(o, t, 'triangle', 2350 * v, 1500 * v, 0.011, 0.21, 0.0004);
   }
   /** Pressing one: a small latch going home. heavy: the main action, with the weight of a cell door behind it. */
   uiPress(heavy = false) {
     if (!this.ctx) return; const t = this.ctx.currentTime; if (t - this.pressAt < 0.09) return; this.pressAt = this.tickAt = t; const o = this.direct;
-    this.hiss(o, t, 'bandpass', 2600, 1500, 1.6, 0.022, 0.42, 0.0005); this.tone(o, t, 'sine', heavy ? 190 : 260, heavy ? 58 : 120, heavy ? 0.13 : 0.05, heavy ? 0.6 : 0.34, 0.001);
-    this.hiss(o, t + 0.028, 'bandpass', heavy ? 1500 : 3400, heavy ? 800 : 2600, 2.4, heavy ? 0.05 : 0.016, heavy ? 0.4 : 0.2, 0.0005);
+    this.hiss(o, t, 'bandpass', 2600, 1500, 1.6, 0.022, 0.7, 0.0005); this.tone(o, t, 'sine', heavy ? 190 : 260, heavy ? 58 : 120, heavy ? 0.13 : 0.05, heavy ? 0.8 : 0.55, 0.001);
+    this.hiss(o, t + 0.028, 'bandpass', heavy ? 1500 : 3400, heavy ? 800 : 2600, 2.4, heavy ? 0.05 : 0.016, heavy ? 0.5 : 0.34, 0.0005);
     if (heavy) { this.tone(o, t + 0.028, 'triangle', 587, 575, 0.16, 0.09); this.hiss(o, t, 'lowpass', 1200, 200, 0.7, 0.09, 0.4); }
   }
   /** Plays any sound written like the ones in rewards.ts. */

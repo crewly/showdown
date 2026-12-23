@@ -14,7 +14,7 @@ import { CROSS_COLORS, CROSS_PRESETS, crossCode, crossFrom, drawCross, type Cros
 import { Game } from './game.ts';
 import { gunPicture } from './pictures.ts';
 import { icon } from './icons.ts';
-import { wireUiSounds } from './uisound.ts';
+import { refocus, wireUiSounds } from './uisound.ts';
 import { Podium } from './podium.ts';
 import { h, Hud } from './hud.ts';
 import { Input } from './input.ts';
@@ -63,7 +63,7 @@ function collection(openNow = false) { if (locker) return; locker = true; void o
 // ---------- menu ----------
 const menu = h('div', 'menu', '', ui), css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 /** Redraws a screen without losing the place of somebody on the keyboard. */
-function keep(f: () => void) { const all = () => [...ui.querySelectorAll<HTMLElement>('button,input')], i = all().indexOf(document.activeElement as HTMLElement); f(); if (i >= 0) all()[i]?.focus({ preventScroll: true }); }
+function keep(f: () => void) { const all = () => [...ui.querySelectorAll<HTMLElement>('button,input')], i = all().indexOf(document.activeElement as HTMLElement); f(); if (i >= 0) refocus(all()[i]); }
 function pick<V extends string | number>(label: string, opts: [V, string][], cur: V, on: (v: V) => void) { const f = h('div', 'field'); if (label) h('span', '', label, f); const p = h('div', 'pick', '', f); for (const [v, t] of opts) { const b = h('button', v === cur ? 'on' : '', t, p); b.setAttribute('aria-pressed', String(v === cur)); b.onclick = () => keep(() => { on(v); saveSettings(s); draw(); }); } return f; }
 /** One match setting in the bar at the bottom. Each press moves to the next choice. */
 function cell<V extends string | number>(label: string, opts: [V, string][], cur: V, on: (v: V) => void) {
@@ -124,7 +124,7 @@ function settings() {
   if (!touch) { const f = h('div', '', '', c); h('h3', '', 'Keys', f); const b = h('div', 'binds', '', f); for (const a in ACTION_NAMES) { const d = h('div', '', ACTION_NAMES[a as Action], b), k = h('button', 'key', keyName(s.binds[a as Action]), d); k.onclick = () => { k.textContent = '...'; addEventListener('keydown', (e) => { e.preventDefault(); e.stopPropagation(); if (e.code !== 'Escape') s.binds[a as Action] = e.code; saveSettings(s); settings(); }, { once: true, capture: true }); }; } }
 }
 function crosshair() {
-  const c = open(); head(c, 'Crosshair', () => (game ? pause() : (close(), draw()))); const x = s.cross, box = h('div', 'xprev', '', c); for (const col of ['#a5492e', '#c9ab84', '#1d6f66', '#9cc4dc', '#dcd6cc']) h('div', '', '', box).style.background = col; const cv = h('canvas', '', '', box) as HTMLCanvasElement;
+  const c = open(); head(c, 'Crosshair', () => (game ? pause() : (close(), draw()))); const x = s.cross, box = h('div', 'xprev', '', c); for (const col of ['#8c8a7e', '#40544c', '#75362a', '#6b6b67', '#2c3130']) h('div', '', '', box).style.background = col; const cv = h('canvas', '', '', box) as HTMLCanvasElement;
   const paintX = () => { const d = Math.min(3, devicePixelRatio || 1), b = box.getBoundingClientRect(); cv.width = b.width * d; cv.height = b.height * d; const g = cv.getContext('2d')!; for (let i = 0; i < 5; i++) { const cx = ((i + 0.5) / 5) * cv.width; drawCross(g, s.cross, cx, cv.height * 0.32, 0, d); if (s.cross.move || s.cross.fire) drawCross(g, s.cross, cx, cv.height * 0.72, 7, d); } code.value = crossCode(s.cross); };
   h('p', '', 'Top: standing still. Bottom: opened by movement or firing, if you keep that on.', c).className = 'fine'; const up = (v: Partial<Cross>, redo = false) => { s.cross = { ...s.cross, ...v }; saveSettings(s); if (redo) crosshair(); else paintX(); };
   c.append(pick('Start from', CROSS_PRESETS.map(([n], i) => [i, n] as [number, string]), CROSS_PRESETS.findIndex(([, p]) => crossCode(p) === crossCode(x)), (i) => { s.cross = { ...CROSS_PRESETS[i][1] }; crosshair(); }), pick('Colour', CROSS_COLORS, x.color, (v) => up({ color: v }, true)));
