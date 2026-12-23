@@ -1,5 +1,7 @@
 import { build } from 'esbuild'; import { spawnSync } from 'node:child_process';
-for (const name of ['rules', 'skins']) {
-  await build({ entryPoints: [`test/${name}.ts`], bundle: true, platform: 'node', format: 'esm', outfile: `dist/${name}.mjs`, logLevel: 'error' });
-  const code = spawnSync(process.execPath, [`dist/${name}.mjs`], { stdio: 'inherit' }).status ?? 1; if (code) process.exit(code);
+let bad = 0;
+for (const t of ['rules', 'attachments', 'skins']) {
+  await build({ entryPoints: [`test/${t}.ts`], bundle: true, platform: 'node', format: 'esm', outfile: `dist/${t}.mjs`, logLevel: 'error' });
+  bad ||= spawnSync(process.execPath, [`dist/${t}.mjs`], { stdio: 'inherit' }).status ?? 1;
 }
+process.exit(bad);

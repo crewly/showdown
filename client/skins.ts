@@ -17,12 +17,13 @@ function zoneOf(m: T.Material): Zone | null {
 }
 const glsl = (src: string) => src.replace(/#([0-9a-f]{6})/g, (_, h) => { const c = new T.Color(parseInt(h, 16)); return `vec3(${[c.r, c.g, c.b].map((v) => v.toFixed(4)).join(',')})`; });
 
-const mats = new Map<string, T.MeshStandardMaterial>();
+const mats = new Map<string, T.MeshStandardMaterial>(), painted = new WeakSet<T.Material>();
 function material(id: SkinId, zone: Zone, view: SkinView): T.MeshStandardMaterial {
   const key = `${id}|${zone}|${view}`, old = mats.get(key); if (old) return old;
   const art = ART[id], [color, rough, metal] = art.trim[zone], covered = art.cover.includes(zone);
   const m = new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal }); m.name = key;
   if (covered) {
+    painted.add(m);
     const third = view === 'third';
     m.onBeforeCompile = (s) => {
       s.uniforms.uT = time; s.uniforms.uZone = { value: ORDER.indexOf(zone) };
@@ -67,6 +68,8 @@ export function applySkin(root: T.Object3D, skin: SkinId | null | undefined, vie
   };
   walk(root);
 }
+/** For a part that was built later with a skin's material: runs the pattern on across it. */
+export function carrySkin(root: T.Object3D, part: T.Object3D) { part.traverse((o) => { const m = o as T.Mesh; if (m.isMesh && painted.has(m.material as T.Material)) anchor(m, root); }); }
 /** One plain material in the skin's accent, for the trim of fitted sights and barrels. */
 export function skinAccent(skin: SkinId | null | undefined): T.MeshStandardMaterial | undefined {
   if (!skin) return undefined;

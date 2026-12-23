@@ -27,7 +27,7 @@ export async function openLocker(d: LockerDeps, openNow = false) {
 
   // Pictures are drawn one per frame, nearest first, so the list never blocks
   const need: [HTMLImageElement, WeaponId, SkinId | null][] = [];
-  const work = () => { pump = 0; if (busy || !root.isConnected) return; const top = panel.getBoundingClientRect(); need.sort((a, b) => Math.abs(a[0].getBoundingClientRect().top - top.top) - Math.abs(b[0].getBoundingClientRect().top - top.top)); const n = need.shift(); if (!n) return; n[0].src = gunPicture(n[1], 320, 150, n[2]); if (need.length) pump = window.setTimeout(work, 16); };
+  const work = () => { pump = 0; if (busy || !root.isConnected) return; const top = panel.getBoundingClientRect(); need.sort((a, b) => Math.abs(a[0].getBoundingClientRect().top - top.top) - Math.abs(b[0].getBoundingClientRect().top - top.top)); const n = need.shift(); if (!n) return; n[0].src = gunPicture(n[1], undefined, n[2], 320, 150); if (need.length) pump = window.setTimeout(work, 16); };
   const picture = (w: WeaponId, s: SkinId | null) => { const k = `${w}|${s}`; let i = pics.get(k); if (!i) { i = document.createElement('img'); i.alt = ''; pics.set(k, i); need.push([i, w, s]); } return i; };
 
   const look = (w: WeaponId, s: SkinId | null) => { weapon = w; skin = s; show.show(w, s); drawTag(); mark(); if (s && s in c.owned && !c.seen.includes(s)) void inv.seen([s]).then((n) => { changed(n); drawPanel(); }); };
