@@ -69,7 +69,7 @@ test('walls dropped in the middle of a round cannot box a player in', () => {
 });
 test('requests that break the rules are refused', () => {
   const m = live('kiln'), s = m.seats[0], bad: [any, any, any, any, any][] = [['crate', NaN, 0, 0, 0], ['crate', 1e9, 0, 0, 0], ['nope', -500, 0, 200, 0], ['snapwall', -500, 0, 200, 0], ['__proto__', 0, 0, 0, 0], ['crate', 400, 0, 200, 0], ['crate', -700, 0, 0, 0], ['crate', -20, 0, 300, 0], [{}, 0, 0, 0, 0]];
-  for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); } s.ps.x = -500; s.ps.z = 200; s.placeCredit = 5; assert.equal(m.place(s, 'crate', -500, 0, 200, 0), false, 'on top of yourself'); assert.equal(m.place(s, 'crate', -400, 0, 200, 3), true); assert.equal(m.place(s, 'crate', -400, 0, 200, 3), false, 'twice in one spot');
+  for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); } s.ps.x = -500; s.ps.z = 200; s.placeCredit = 5; assert.equal(m.place(s, 'crate', -500, 0, 200, 0), false, 'on top of yourself'); assert.equal(m.place(s, 'crate', -440, 0, 268, 3), true); assert.equal(m.place(s, 'crate', -440, 0, 268, 3), false, 'twice in one spot');
   for (const j of [null, 5, {}, { t: 'c' }, { t: 'c', c: [null, { s: 'x' }, { s: 1, b: 1, y: Infinity, p: 0, v: 0, w: 0 }] }, { t: 'load', l: { primary: '__proto__', side: 1, gad: [] } }, { t: 'load', l: { primary: 'smg', side: 'pistol', gad: ['wall', 'wall'] } }, { t: 'tune', move: { maxSpeed: 9999 } }, { t: 'place' }, { t: 'sell', id: {} }]) m.message(s, j as any); assert.equal(MOVE.maxSpeed, 250); assert.equal(s.load.primary, 'carbine'); m.step();
 });
 test('sending commands faster than real time gains nothing', () => {

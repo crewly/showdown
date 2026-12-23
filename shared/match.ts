@@ -232,7 +232,7 @@ export class Match {
     const out = newOut();
     stepPlayer(p, c, this.env(s), out);
     const quiet = CHARACTERS[s.char].mods.stepRange ?? 1;
-    if (out.stepped && p.duck < 0.5) this.sound(s, 'step', (p.sprint ? 950 : 720) * quiet, p.sprint ? 1 : 0.7);
+    if (out.stepped && p.duck < 0.5) this.sound(s, 'step', (p.sprint ? 720 : 500) * quiet, p.sprint ? 1 : 0.7);
     if (out.landed > 250) this.sound(s, 'land', 800 * quiet, 0.9);
     if (out.jumped) this.sound(s, 'jump', 600 * quiet, 0.6);
     if (out.slid) this.sound(s, 'slide', 900, 0.8);
