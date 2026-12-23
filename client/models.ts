@@ -1,7 +1,9 @@
 // Weapons and characters, built from simple shapes. The same gun model is used in first and third person.
 import * as T from 'three';
 import { CHARACTERS, type CharId } from '../shared/characters.ts';
+import type { Worn } from '../shared/skins.ts';
 import type { WeaponId } from '../shared/weapons.ts';
+import { applySkin } from './skins.ts';
 
 const mats = new Map<string, T.MeshStandardMaterial>();
 export function paint(color: number, rough = 0.6, metal = 0, glow = 0): T.MeshStandardMaterial {
@@ -168,7 +170,7 @@ export interface Body { root: T.Group; update(dt: number, s: BodyState): void; s
 export interface BodyState { x: number; y: number; z: number; yaw: number; pitch: number; vx: number; vz: number; duck: number; ground: boolean; slide: boolean; dead: number; fallX: number; fallZ: number }
 
 /** A figure whose head, trunk and legs line up with the hit shapes in shared/hit.ts. */
-export function buildBody(char: CharId, rim: number | null, weapon: WeaponId): Body {
+export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, worn: Worn = {}): Body {
   const c = CHARACTERS[char].color, root = new T.Group(), owned: T.Material[] = [];
   const edge = (m: T.MeshStandardMaterial) => {
     if (rim === null) return m;
@@ -192,13 +194,13 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId): B
   const hold = group(torso, 5.5, 17, -9); let gun = buildGun(weapon), kick = 0;
   const arms = [1, -1].map((s) => { const g = group(torso, s * 9.5, 20, 0), up = new T.Mesh(new T.CapsuleGeometry(2.5, 9, 4, 8), suit), lo = new T.Mesh(new T.CapsuleGeometry(2.2, 8.5, 4, 8), skin); up.castShadow = lo.castShadow = true; g.add(up, lo); return { g, up, lo }; });
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), up = V(0, 1, 0), tmp = V(), tmp2 = V();
-  const mount = () => { hold.clear(); gun.root.scale.setScalar(1.12); gun.root.traverse((o) => { o.castShadow = true; }); hold.add(gun.root); };
+  const mount = () => { hold.clear(); applySkin(gun.root, worn[weapon], 'third'); gun.root.scale.setScalar(1.12); gun.root.traverse((o) => { o.castShadow = true; }); hold.add(gun.root); };
   mount();
   let phase = 0, swing = 0, lean = 0;
   const limb = (m: T.Mesh, a: T.Vector3, b: T.Vector3) => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(up, tmp2.copy(b).sub(a).normalize()); };
   return {
     root,
-    setGun(w) { gun = buildGun(w); mount(); },
+    setGun(w) { weapon = w; gun = buildGun(w); mount(); },
     muzzle: (o) => gun.muzzle.getWorldPosition(o),
     dispose() { root.removeFromParent(); for (const m of owned) m.dispose(); },
     update(dt, s) {

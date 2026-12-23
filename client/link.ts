@@ -4,6 +4,8 @@ import { CHAR_IDS, type CharId } from '../shared/characters.ts';
 import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
 import type { ClientMsg, Loadout, ServerMsg } from '../shared/protocol.ts';
 
+import { randomWorn } from '../shared/skins.ts';
+
 export interface Link { local: boolean; onmsg: (m: ServerMsg) => void; onstate: (s: string) => void; send(m: ClientMsg): void; step?(): void; close(): void }
 
 export class LocalLink implements Link {
@@ -11,7 +13,7 @@ export class LocalLink implements Link {
   constructor(o: { map: string; rounds: number; skill: number; name: string; char: CharId; load: Loadout; foe?: CharId; seed?: number }) {
     const m = (this.match = new Match({ map: o.map, rounds: o.rounds, tunable: true, seed: o.seed })), pool = CHAR_IDS.filter((c) => c !== o.char), foe = o.foe ?? pool[Math.floor(Math.random() * pool.length)], sk = SKILLS[o.skill] ?? SKILLS[1];
     // Copying the message keeps the page from ever sharing state with the referee
-    const s = m.join(o.name, o.char, (msg) => this.onmsg(JSON.parse(JSON.stringify(msg))), null, o.load); m.join(`${sk.name} bot`, foe, () => {}, new Bot(sk), DEFAULT_LOADOUT);
+    const s = m.join(o.name, o.char, (msg) => this.onmsg(JSON.parse(JSON.stringify(msg))), null, o.load); m.join(`${sk.name} bot`, foe, () => {}, new Bot(sk), { ...DEFAULT_LOADOUT, skins: randomWorn(Math.random) });
     queueMicrotask(() => { m.sendFull(s); m.begin(); });
   }
   send(m: ClientMsg) { this.match.message(this.match.seats[0], m); }

@@ -11,6 +11,7 @@ import { brushesFor, BUILD_KINDS, OBJECTS, type ObjKind, type Placed } from './o
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv } from './player.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
+import { validWorn } from './skins.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
@@ -36,7 +37,7 @@ export function validLoadout(l: unknown): Loadout | null {
   const a = l as Loadout;
   if (!a || !PRIMARIES.includes(a.primary) || !SIDEARMS.includes(a.side) || !Array.isArray(a.gad) || a.gad.length !== 2) return null;
   if (!a.gad.every((g) => typeof g === 'string' && Object.hasOwn(GADGETS, g)) || a.gad[0] === a.gad[1]) return null;
-  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]] };
+  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], skins: validWorn(a.skins) };
 }
 
 export class Match {
@@ -62,7 +63,7 @@ export class Match {
     return s;
   }
   begin() { this.round = 0; for (const s of this.seats) { s.score = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.startBuild(-1); }
-  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again })); }
+  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, skins: s.load.skins })); }
   sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
   seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
@@ -83,7 +84,8 @@ export class Match {
       case 'sell': this.sell(s, m.id); return;
       case 'load': {
         const l = validLoadout(m.l);
-        if (l) { s.load = l; if (this.phase === 'build') this.equip(s); }
+        if (l) { s.load = m.l.skins ? l : { ...l, skins: s.load.skins }; // a new loadout without skins keeps the old ones
+          if (this.phase === 'build') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;

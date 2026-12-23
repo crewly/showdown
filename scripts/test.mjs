@@ -1,3 +1,5 @@
 import { build } from 'esbuild'; import { spawnSync } from 'node:child_process';
-await build({ entryPoints: ['test/rules.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'dist/rules.mjs', logLevel: 'error' });
-process.exit(spawnSync(process.execPath, ['dist/rules.mjs'], { stdio: 'inherit' }).status ?? 1);
+for (const name of ['rules', 'skins']) {
+  await build({ entryPoints: [`test/${name}.ts`], bundle: true, platform: 'node', format: 'esm', outfile: `dist/${name}.mjs`, logLevel: 'error' });
+  const code = spawnSync(process.execPath, [`dist/${name}.mjs`], { stdio: 'inherit' }).status ?? 1; if (code) process.exit(code);
+}

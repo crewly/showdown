@@ -3,6 +3,8 @@ import * as T from 'three';
 import { clamp } from '../shared/math.ts';
 import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { buildGun, paint, type Gun } from './models.ts';
+import type { Worn } from '../shared/skins.ts';
+import { applySkin } from './skins.ts';
 import { tex } from './textures.ts';
 
 const KICK: Record<WeaponId, [number, number, number]> = { revolver: [4.4, 0.34, 0.09], pistol: [1.8, 0.12, 0.04], autopistol: [1, 0.05, 0.05], shotgun: [6, 0.26, 0.05], smg: [1.1, 0.03, 0.03], carbine: [1.7, 0.045, 0.03], longrifle: [6.5, 0.24, 0.05], ricochet: [3.4, 0.16, 0.04], blade: [0, 0, 0] };
@@ -10,6 +12,7 @@ const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const span = (t: number, a: number, b: number) => ease((t - a) / (b - a));
 
 export class ViewModel {
+  worn: Worn = {};
   scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig = new T.Group(); private gun!: Gun; private id: WeaponId | null = null; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = [];
   private kz = 0; private kr = 0; private kt = 0; private vz = 0; private vr = 0; private sx = 0; private sy = 0; private bob = 0; private air = 0; private shotAt = 9; private time = 0; private slash = 1; private slashDir = 1; private skin: T.Material; private cuff: T.Material; private spinV = 0; private light: T.PointLight;
   constructor(color: number, sun: number, sky: number, env: T.Texture | null) {
@@ -19,7 +22,7 @@ export class ViewModel {
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: tex('flash'), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); this.flash.visible = false;
   }
   private set(id: WeaponId) {
-    this.id = id; this.rig.clear(); this.gun = buildGun(id); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.gun.muzzle.add(this.flash); this.hands = [];
+    this.id = id; this.rig.clear(); this.gun = buildGun(id); applySkin(this.gun.root, this.worn[id], 'first'); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.gun.muzzle.add(this.flash); this.hands = [];
     const mk = (at: [number, number, number], s: number) => {
       const g = new T.Group(); g.position.set(...at); const palm = new T.Mesh(new T.SphereGeometry(1.5, 12, 10), this.skin); palm.scale.set(0.95, 1.15, 1.25); g.add(palm);
       for (let i = 0; i < 4; i++) { const f = new T.Mesh(new T.CapsuleGeometry(0.44, 1.5, 3, 8), this.skin); f.position.set(-s * 0.95, 0.95 - i * 0.72, -0.75); f.rotation.set(0, 0.3 * s, Math.PI / 2); g.add(f); }
