@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Real sounds picker</title>
+<meta name="claude:search" content="A sound board for comparing an arena shooter's current computer-made sounds with layered real recordings: a whole fight, eight guns, six hit and win sounds, and 21 arena sounds, with adjustable room echo. Coral page with dark drum-machine pads.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4614a,#2b0f0c);--ink:light-dark(#210a07,#ffe9df);--pad:light-dark(#210a07,#f4614a);--on:light-dark(#ffe9df,#210a07);--wave:light-dark(#ff8f76,#210a07);--pick:light-dark(#ffffff,#ffffff);--line:light-dark(#210a0759,#ffe9df59)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Archivo,Arial,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:clamp(18px,3vw,44px) max(16px,3vw) 40px}
+h1{font-size:clamp(32px,5vw,50px);font-stretch:118%;font-weight:800;line-height:1.05;margin:0 0 6px}
+section>h2+.row{margin-top:0}h1+p+section{margin-top:26px}.hits{margin-top:40px;border-top:2px solid var(--ink);padding-top:24px}
+h2{font-size:26px;font-stretch:112%;font-weight:800;margin:0 0 10px}
+p{margin:0;max-width:62ch}
+button,select{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.row{display:flex;gap:4px;margin-top:16px}
+.events{overflow-x:auto;margin-inline:-16px;padding:3px 16px}
+.seg button,.events button{border:0;background:none;padding:8px 13px;border-radius:8px;font-weight:650;white-space:nowrap}
+.events button{border:2px solid var(--line);flex:none}
+.seg{border:2px solid var(--ink);border-radius:10px;padding:2px;margin-top:10px}
+.seg button{flex:1;padding:6px 4px;border-radius:6px;white-space:normal;line-height:1.15;font-size:15px}
+[aria-pressed=true]{background:var(--ink)!important;color:var(--bg)!important;border-color:var(--ink)!important}
+button:disabled{opacity:.45;cursor:default}
+.now{min-height:24px;margin-top:10px;font-weight:650}
+.pads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:8px}
+.cell{display:grid;grid-template-rows:1fr auto;gap:4px}
+.pad{background:var(--pad);color:var(--on);border:0;border-radius:14px;padding:12px 14px;text-align:left;display:flex;flex-direction:column;box-shadow:0 5px 0 light-dark(#a8331f,#98301f);touch-action:manipulation}
+.pad:active{transform:translateY(4px);box-shadow:0 1px 0 light-dark(#a8331f,#98301f)}
+.pad b{font-size:clamp(19px,2.4vw,26px);font-stretch:114%;font-weight:800;line-height:1.1}
+.pad span{font-size:14px;line-height:1.25;margin-top:3px;flex:1}
+.pad svg{width:100%;height:clamp(54px,9vw,104px);margin-top:8px;display:block}
+.pad path{fill:var(--wave)}
+.pad.live path{fill:var(--on)}
+.choose{border:0;background:none;font-weight:650;border-radius:8px;margin-top:6px}
+.choose::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;margin-right:8px;vertical-align:-2px}
+.choose[aria-pressed=true]::before{background:currentColor}
+.lower{display:grid;gap:32px;margin-top:36px;border-top:2px solid var(--ink);padding-top:24px}
+label{font-weight:650;display:block;margin-top:14px}
+.check{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer}
+.check input{width:24px;height:24px;flex:none;accent-color:var(--ink)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:0}
+dt,dd{padding:7px 0;margin:0;border-bottom:1px solid var(--line)}dd{text-align:right;font-weight:750}
+.go{background:var(--ink);color:var(--bg);border:0;border-radius:10px;padding:10px 20px;font-weight:750;margin-top:16px}
+.plain[hidden],.plain[hidden]+br{display:none}#fill{padding-left:0}.plain{border:0;background:none;text-decoration:underline;text-underline-offset:3px;padding:10px 12px;margin-top:16px}
+#copied{margin-top:8px;overflow-wrap:anywhere;user-select:text}
+.pads{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.was{background:none!important;color:var(--ink)!important;box-shadow:inset 0 0 0 2px var(--ink)!important}.was.live{background:var(--ink)!important;color:var(--bg)!important}
+.mini.live:not(.was){outline:3px solid var(--ink);outline-offset:2px}
+#world{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:0 48px}
+#world li{display:grid;grid-template-columns:1fr auto auto;gap:4px 8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#world li span{display:block;font-size:14px;line-height:1.25}
+.mini{border:0;border-radius:8px;background:var(--pad);color:var(--on);font-weight:700;padding:6px 14px}
+.keep{grid-column:2/4;border:0;background:none;font-size:14px;font-weight:600;border-radius:8px}
+@media(max-width:519px){.pads .cell:first-child:nth-last-child(3){grid-column:1/-1}.was svg{display:none}}
+@media(min-width:820px){#world{grid-template-columns:1fr 1fr}.pads{gap:16px}.lower{grid-template-columns:1fr 1fr;gap:56px}.events button{flex:1 0 auto;padding-inline:9px}}
+@media(prefers-reduced-motion:no-preference){.pad{transition:transform .06s,box-shadow .06s}}
+</style></head><body><main>
+<h1>Real sounds picker</h1>
+<p>The outlined pads are the computer-made sounds in the game now. The solid pads are made from real recordings. Headphones or good speakers bring out the thump.</p>
+<section aria-labelledby="fh"><h2 id="fh">A whole fight</h2>
+<div id="fpads" class="pads"></div><p id="fsay" class="now" role="status">Start here: play the same ten seconds with each.</p>
+<label id="el">Room echo on the real sounds</label><div class="row seg" id="echo" role="group" aria-labelledby="el"></div></section>
+<section class="hits" aria-labelledby="gh"><h2 id="gh">Gunshots</h2>
+<div class="row events" id="guns" role="group" aria-label="Gun"></div><div class="row seg" id="gmodes" role="group" aria-label="How to fire it"></div>
+<p id="gsay" class="now" role="status">Pick a gun, then tap a pad.</p><div id="gpads" class="pads"></div></section>
+<section class="hits" aria-labelledby="hh"><h2 id="hh">Hits and wins</h2>
+<div class="row events" id="events" role="group" aria-label="Moment"></div><div class="row seg" id="hmodes" role="group" aria-label="How to play it"></div>
+<p id="hsay" class="now" role="status">Tap any pad.</p><div id="hpads" class="pads"></div></section>
+<section class="hits" aria-labelledby="wh"><h2 id="wh">Arena sounds</h2>
+<p>I will use the real version of each one unless you tap Keep current.</p><p id="wsay" class="now" role="status"></p><ul id="world"></ul></section>
+<section class="hits" aria-labelledby="ph"><h2 id="ph">Your picks</h2><dl id="picks"></dl><button class="go" id="copy">Copy my picks</button><p id="copied" role="status"></p></section>
+</main><script src="review.js"></script></body></html>
