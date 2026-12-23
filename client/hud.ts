@@ -39,7 +39,7 @@ export class Hud {
       x.addEventListener('touchstart', () => { this.pulled = false; }, { passive: true }); x.addEventListener('touchmove', (e) => { const t = e.changedTouches[0], g = this.g; if (!g || g.phase !== 'build' || t.clientX < sh.getBoundingClientRect().right + 8) return; if (!this.pulled) { this.pulled = true; g.choose(k); } g.pull(t.clientX, t.clientY); }, { passive: true });
     });
     E.about = h('p', 'about', '', sh); const ac = h('div', 'acts', '', E.build), act = (id: string, t: string, f: () => void, cls = 'go alt') => { const b = h('button', cls, t, ac); b.onclick = f; E[id] = b; };
-    act('bKit', 'Loadout', () => this.onLoad()); act('bReady', 'Ready', () => this.g?.link.send({ t: 'ready' }), 'go'); E.keys = h('div', 'keys', '', ac); act('bTurn', 'Rotate', () => this.g?.turn()); act('bDrop', 'Remove', () => this.g?.remove()); act('bPlace', 'Place', () => this.g?.place(), 'go');
+    act('bKit', 'Loadout', () => this.onLoad()); act('bReady', 'Ready', () => this.g?.link.send({ t: 'ready' }), 'go'); act('bSnap', 'Snap on', () => this.g?.setSnap()); E.keys = h('div', 'keys', '', ac); act('bTurn', 'Rotate', () => this.g?.turn()); act('bDrop', 'Remove', () => this.g?.remove()); act('bPlace', 'Place', () => this.g?.place(), 'go');
     E.tip = h('div', 'tip hide', '', E.build); E.cur = h('div', 'cur hide', '', E.build); E.toast = h('div', 'toast', '', r); E.perf = h('div', 'perf', '', r);
     this.touch = h('div', 'touch hide', '', r); this.knob = h('div', 'knob rest', '', this.touch); h('i', '', '', this.knob); this.buttons();
   }
@@ -63,10 +63,10 @@ export class Hud {
     const a = g.seats[g.you], b = g.seats[1 - g.you], E = this.e; if (!a) return; set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : b?.touch ? 'Touch' : ''); this.item(g);
     if (g.phase === 'done') this.onDone(g);
   }
-  item(g: Game) { this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', !!g.cannot(k)); }); }
+  item(g: Game) { set(this.e.bSnap, this.s.snap ? 'Snap on' : 'Snap off'); this.e.bSnap.classList.toggle('off', !this.s.snap); this.e.bSnap.setAttribute('aria-pressed', String(this.s.snap)); this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', !!g.cannot(k)); }); }
   phase(g: Game) {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
-    for (const [key, t] of [['Click', 'place or move'], [`${keyName(k.turn)} or wheel`, 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { const l = h('div', '', '', E.keys); h('kbd', '', key, l); l.append(` ${t}`); }
+    for (const [key, t] of [['Click', 'place or move'], [`${keyName(k.turn)} or wheel`, 'rotate'], [keyName(k.snap), 'snapping'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { const l = h('div', '', '', E.keys); h('kbd', '', key, l); l.append(` ${t}`); }
     if (b) { this.onBuild(); this.had = -1; }
     if (b) this.banner(g.ot ? 'Overtime' : `Round ${g.round}`, g.ot ? 'The arena is empty again. Build for the last round' : 'Build your side of the arena', g.ot ? 3 : 1.8); if (g.phase === 'count') this.banner(`Round ${g.round}`, g.ot ? 'Overtime. Winner takes the match' : `First to ${Math.ceil(g.rounds / 2)}`, 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
     for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['leanL', 'leanR']) this.tb[id].classList.toggle('hide', b || !MOVE.lean); this.knob.classList.toggle('hide', b);

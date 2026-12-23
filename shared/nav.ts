@@ -13,7 +13,7 @@ export class Nav {
   nx: number; nz: number; ox: number; oz: number; count: number;
   y: Float32Array; ok: Uint8Array;
   version = 0;
-  start: number[] = []; crit: number[] = [];
+  start: number[] = []; crit: number[] = []; private critY: number[] = [];
   baseDist = 0; // shortest walk between the spawns on the empty map
   private walk: Float32Array; // floor heights that can be walked to on the empty map; -1 for none
   private lost: Uint8Array; // cells that are not connected even on the empty map
@@ -28,7 +28,7 @@ export class Nav {
     this.seen = new Int32Array(this.count); this.dist = new Int32Array(this.count); this.queue = new Int32Array(this.count);
     for (let i = 0; i < this.nx * this.nz; i++) this.compute(i, []);
     this.start = map.spawns.map((s) => this.nearest(s.x, 0, s.z));
-    this.crit = map.critical.map((c) => this.nearest(c.x, c.y, c.z));
+    this.crit = map.critical.map((c) => this.nearest(c.x, c.y, c.z)); this.critY = this.crit.map((c) => (c < 0 ? 0 : this.y[c]));
     this.flood(this.start[0], TIGHT, true);
     for (let i = 0; i < this.count; i++) if (this.ok[i] && this.seen[i] !== this.stamp) this.lost[i] = 1;
     this.flood(this.start[0], WIDE, false);
@@ -90,6 +90,12 @@ export class Nav {
     for (let j = Math.max(0, j0 - reach); j <= Math.min(this.nz - 1, j0 + reach); j++) for (let i = Math.max(0, i0 - reach); i <= Math.min(this.nx - 1, i0 + reach); i++) for (let k = 0; k < LAYERS; k++) { const w = this.walk[(j * this.nx + i) * LAYERS + k]; if (w >= 0 && Math.abs(w - y) < 1.5) return true; }
     return false;
   }
+  /** The highest floor people walk on next to this point, on the empty map. */
+  floorAt(x: number, z: number): number {
+    const i0 = Math.round((x - this.ox) / CELL), j0 = Math.round((z - this.oz) / CELL);
+    for (let r = 0; r <= 4; r++) { let y = -1; for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) if (i >= 0 && j >= 0 && i < this.nx && j < this.nz) for (let k = 0; k < LAYERS; k++) y = Math.max(y, this.walk[(j * this.nx + i) * LAYERS + k]); if (y >= 0) return y; }
+    return 0;
+  }
   /** Call after placed objects changed near these brushes. */
   refresh(bs: Brush[]) { for (const c of this.cellsAround(bs)) this.compute(c, []); this.version++; }
 
@@ -124,7 +130,7 @@ export class Nav {
 
   /**
    * Is the arena still fair with these extra brushes in it? Returns a reason when it is not.
-   * 1. Every protected point can be walked to from the first spawn, with room to spare.
+   * 1. Every protected point, or the floor right beside it, can be walked to from the first spawn, with room to spare.
    * 2. The walk between the spawns is not much longer than on the empty map.
    * 3. There is no spot to stand on that you cannot leave by walking or dropping down.
    */
@@ -134,7 +140,7 @@ export class Nav {
     for (const c of cells) { for (let k = 0; k < LAYERS; k++) { oldY.push(this.y[c * LAYERS + k]); oldOk.push(this.ok[c * LAYERS + k]); } this.compute(c, extra); }
     let why: string | null = null;
     this.flood(this.start[0], WIDE, false);
-    for (const c of this.crit) if (this.seen[c] !== this.stamp || !(this.ok[c] & WIDE)) { why = 'Would block a route'; break; }
+    for (let i = 0; i < this.crit.length; i++) if (!this.reached(this.crit[i], this.critY[i])) { why = 'Would block a route'; break; }
     if (!why && this.seen[this.start[1]] !== this.stamp) why = 'Would block a route';
     if (!why && this.dist[this.start[1]] > this.baseDist * 1.5) why = 'Makes the shortest route too long';
     if (!why) {
@@ -145,6 +151,17 @@ export class Nav {
     let i = 0;
     for (const c of cells) for (let k = 0; k < LAYERS; k++) { this.y[c * LAYERS + k] = oldY[i]; this.ok[c * LAYERS + k] = oldOk[i++]; }
     return why;
+  }
+
+  /** Did the last flood get to this point, or right beside it when a piece stands on the point itself? */
+  private reached(n: number, y: number): boolean {
+    if (n < 0) return false;
+    const same = (m: number) => Math.abs(this.y[m] - y) < 2;
+    if (this.seen[n] === this.stamp && same(n)) return true;
+    const cell = Math.floor(n / LAYERS), i0 = cell % this.nx, j0 = Math.floor(cell / this.nx);
+    if (this.ok[n] & WIDE && same(n)) return false; // free to stand on, but nobody gets here
+    for (let j = Math.max(0, j0 - 3); j <= Math.min(this.nz - 1, j0 + 3); j++) for (let i = Math.max(0, i0 - 3); i <= Math.min(this.nx - 1, i0 + 3); i++) for (let k = 0; k < LAYERS; k++) { const m = (j * this.nx + i) * LAYERS + k; if (this.seen[m] === this.stamp && same(m)) return true; }
+    return false;
   }
 
   nearest(x: number, y: number, z: number, reach = 5): number {

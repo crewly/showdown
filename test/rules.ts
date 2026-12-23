@@ -4,11 +4,12 @@ import { DT, FEELS, HULL, MOVE, RULES } from '../shared/config.ts';
 import { applyMove } from '../shared/attachments.ts';
 import { CHARACTERS, type CharId } from '../shared/characters.ts';
 import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
-import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
+import { Draft, MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
 import { rng } from '../shared/math.ts';
-import { LAYERS } from '../shared/nav.ts';
+import { LAYERS, Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, DRUM, OBJECTS } from '../shared/objects.ts';
 import { applyKick, B, clonePlayer, newOut, newPlayer, stepPlayer, type Cmd, type PState, type StepEnv } from '../shared/player.ts';
+import { snapPlacement } from '../shared/snap.ts';
 import { boxBrush, World } from '../shared/world.ts';
 
 const flat = () => { const w = new World(); w.statics = [boxBrush(0, -16, 0, 20000, 16, 20000)]; return w; };
@@ -62,9 +63,33 @@ test('no set of placements, however hostile, seals anything', () => {
     const m = live(id, seed), r = rng(seed * 31); for (const s of m.seats) { s.budget = 1e6; }
     RULES.maxObjects = 60; for (let i = 0; i < 340; i++) { const s = m.seats[i & 1]; s.placeCredit = 5; // stand anywhere, aim anywhere, on purpose near doors and corners
       const c = m.nav.crit[Math.floor(r() * m.nav.crit.length)], t = r() < 0.5; s.ps.x = t ? m.nav.cx(c) : (r() - 0.5) * m.map.hx * 2; s.ps.z = t ? m.nav.cz(c) : (r() - 0.5) * m.map.hz * 2; s.ps.y = t ? m.nav.y[c] : 0;
-      if (m.place(s, BUILD_KINDS[Math.floor(r() * BUILD_KINDS.length)], s.ps.x + (r() - 0.5) * 500, r() < 0.3 ? 100 : 0, s.ps.z + (r() - 0.5) * 500, r() * 24)) made++; }
+      const kind = BUILD_KINDS[Math.floor(r() * BUILD_KINDS.length)], x = s.ps.x + (r() - 0.5) * 500, y = r() < 0.3 ? 100 : 0, z = s.ps.z + (r() - 0.5) * 500;
+      if (seed % 2) { if (m.place(s, kind, x, y, z, r() * 24)) made++; continue; } // even seeds snap, so pieces close up as tightly as they can
+      const q = snapPlacement({ kind, x, y, z, rot: 3 * Math.floor(r() * 8) }, m.placeCtx(s, true)).ask; if (m.place(s, kind, q.x, q.y, q.z, q.rot)) made++; }
     RULES.maxObjects = 5; assert.equal(escapes(m), base, `${id} seed ${seed}`); const a = m.nav.start[0], b = m.nav.start[1]; assert.ok(m.nav.path(a, b, () => 0), 'route between spawns'); for (const o of m.objects.values()) for (const z of m.map.protect) assert.ok(!(o.x > z.x0 && o.x < z.x1 && o.z > z.z0 && o.z < z.z1), 'inside a protected area');
   } } assert.ok(made > 500, `only ${made} placed`); console.log(`     ${made} objects placed`);
+});
+// The gaps between fixed cover that are meant to take a piece: [x, z, rotation]. 6 stands along z, 0 along x
+const GAPS: Record<string, [number, number, number][]> = {
+  kiln: [[-584, -496, 6], [-584, -240, 6], [-584, 240, 6], [-584, 496, 6], [-304, -400, 6], [-304, -288, 6], [-240, -216, 0], [-368, -88, 0], [-368, 88, 0], [-424, 144, 6], [-312, 240, 6], [-256, 112, 0], [-528, 300, 0], [-420, 496, 6], [-208, 496, 6]],
+  overpass: [[-504, -464, 6], [-504, -240, 6], [-504, 240, 6], [-504, 464, 6], [-448, 0, 0], [-448, 360, 0], [-376, 464, 6], [-360, -368, 6], [-360, -144, 6], [-304, 80, 0], [-184, 16, 6]],
+};
+test('pieces fit the gaps in both arenas, and snap into them from a sloppy aim', () => {
+  for (const id of MAP_IDS) for (const kind of ['barrier', 'wall', 'slit', 'bars'] as const) for (const [x, z, rot] of GAPS[id]) for (const [a, b] of [[0, 0], [14, 9], [-12, -15], [9, -17]]) {
+    const m = live(id), q = snapPlacement({ kind, x: x + a, y: 0, z: z + b, rot }, m.placeCtx(m.seats[0], true)); assert.ok(q.verdict.ok, `${id} ${kind} at ${x + a}, ${z + b}: ${(q.verdict as any).why}`); assert.ok(q.snapped);
+    if (!a && !b) assert.ok(m.place(m.seats[0], kind, q.ask.x, 0, q.ask.z, rot), 'the referee agrees');
+  }
+});
+test('snapped pieces meet without a gap, turned or straight, and stay put when there is nothing near', () => {
+  const d = new Draft(); d.shell(600, 600, 200); const map = { ...MAPS.kiln(), hx: 600, hz: 600, brushes: d.brushes, protect: [], critical: [], spawns: [{ x: -500, z: 400, yaw: 0 }, { x: 500, z: -400, yaw: 0 }], open: true }, w = worldFor(map), nav = new Nav(map, w);
+  const ctx = { map, world: w, nav, owner: 0, from: { x: 0, y: 0, z: 0 }, players: [], keepClear: [], building: true };
+  for (const rot of [0, 3, 6, 9]) for (const kind of ['barrier', 'wall', 'slit', 'steps'] as const) {
+    const a = (rot * Math.PI) / 12, ux = Math.cos(a), uz = -Math.sin(a), first = { id: 1, kind: 'wall' as const, owner: 0, x: -300, y: 0, z: 0, rot, hp: 1, max: 1, until: 0, phase: 0 }; w.dynamics = brushesFor(first);
+    const q = snapPlacement({ kind, x: -300 + ux * 108 + uz * 7, y: 0, z: uz * 108 - ux * 7, rot }, ctx), dx = q.ask.x + 300, dz = q.ask.z; assert.ok(q.verdict.ok && q.snapped, `${kind} at ${rot}`);
+    assert.ok(Math.abs(dx * ux + dz * uz - 96) < 0.3, `${kind} at ${rot}: ends ${dx * ux + dz * uz - 96} apart`);
+  }
+  w.dynamics = []; const wall = snapPlacement({ kind: 'wall', x: -580, y: 0, z: 100, rot: 0 }, ctx); assert.equal(wall.ask.x, -552, 'against the arena wall');
+  const free = snapPlacement({ kind: 'drum', x: -300, y: 0, z: 24, rot: 0 }, ctx); assert.equal(free.snapped, false); assert.deepEqual([free.ask.x, free.ask.z], [-300, 24]);
 });
 test('walls dropped in the middle of a round cannot box a player in', () => {
   let made = 0; const r = rng(9);
@@ -145,7 +170,7 @@ test('a hidden rival is not sent, and ultimates wait for their warning', () => {
 });
 test('building comes every second round, and overtime starts from an empty arena', () => {
   const m = new Match({ map: 'kiln', rounds: 9, seed: 4 }); m.join('a', 'mason', silent); m.join('b', 'vex', silent); m.begin(); const at = (): string => m.phase, built: number[] = [], budgets: number[][] = [];
-  const next = (win: number) => { while (m.phase !== 'live') { if (m.phase === 'build' && built.at(-1) !== m.round) { built.push(m.round); budgets.push(m.seats.map((s) => s.budget)); const s = m.seats[0]; s.ps.x = -500; s.ps.z = 140; s.placeCredit = 5; m.place(s, 'barrier', -460, 0, 200, 0); } m.left = Math.min(m.left, 0.05); m.step(); } const lose = m.seats[1 - win]; m.damage(lose, m.seats[win], 500, 'carbine', false, 0, 0, 0); m.step(); };
+  const next = (win: number) => { while (m.phase !== 'live') { if (m.phase === 'build' && built.at(-1) !== m.round) { built.push(m.round); budgets.push(m.seats.map((s) => s.budget)); const s = m.seats[0]; s.ps.x = -500; s.ps.z = 140; s.placeCredit = 5; m.place(s, 'barrier', -500, 0, -250, 0); } m.left = Math.min(m.left, 0.05); m.step(); } const lose = m.seats[1 - win]; m.damage(lose, m.seats[win], 500, 'carbine', false, 0, 0, 0); m.step(); };
   for (const w of [0, 0, 1, 1]) next(w); assert.deepEqual(built, [1, 3]); assert.ok(m.objects.size > 0, 'pieces stay between rounds');
   for (const w of [0, 1, 0]) next(w); assert.deepEqual(built, [1, 3, 5, 7]); assert.equal(budgets[1][1] - budgets[0][1], RULES.behindBonus, 'behind on score at round 3');
   next(1); assert.deepEqual(m.seats.map((s) => s.score), [4, 4]); const old = [...m.objects.keys()]; assert.ok(old.length); while (at() === 'over') m.step(); assert.equal(at(), 'build'); assert.equal(m.overtime, true); assert.equal(m.objects.size, 0, 'arena cleared'); assert.equal(m.seats[0].budget - m.seats[1].budget, Math.round(RULES.budget * 0.25));
