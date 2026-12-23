@@ -38,9 +38,10 @@ export const RULES = {
   zoneRadius: 96,
   roundEndTime: 4.5,
   overtimeDrain: 6, // hp per second outside the zone after time runs out
+  buildEvery: 3, // building comes before rounds 1, 4, 7 and so on
   budget: 600, // what a player's standing pieces may cost together. Not new money every time: a piece taken back is refunded in full
-  loserBonus: 150,
-  maxObjects: 5, // per player. Whoever is behind may keep one more
+  behindBonus: 150, // for whoever has won fewer rounds
+  maxObjects: 5, // per player. Whoever has won fewer rounds may keep one more
   revealTime: 2.5, // after building, both players see the finished arena from above for this long before the countdown
   ultRounds: 3, // rounds played before an ultimate is ready, win or lose
   ultWarn: 0.8, // seconds between the loud warning and the effect
