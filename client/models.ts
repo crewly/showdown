@@ -1,5 +1,6 @@
 // Weapons and characters, built from simple shapes. The same gun model is used in first and third person.
 import * as T from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTERS, type CharId } from '../shared/characters.ts';
 import type { Fit } from '../shared/attachments.ts';
 import { clamp } from '../shared/math.ts';
@@ -173,10 +174,29 @@ export function buildGun(id: WeaponId): Gun {
   return { root, muzzle, parts, hand: [0, hand[1] * k, -hand[0] * k], off: off && [off[0], off[1] * k, -off[2] * k], pose, mount: [mount[1] * k, -mount[0] * k], bore: { z: -bore[0] * k, y: bore[1] * k, r: bore[2] * k, end: -bore[3] * k } };
 }
 
-export interface Body { root: T.Group; update(dt: number, s: BodyState): void; setGun(w: WeaponId, fit?: Fit): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void;
+export interface Body { root: T.Group; gun(): T.Object3D; arms: T.Object3D[]; update(dt: number, s: BodyState): void; setGun(w: WeaponId, fit?: Fit): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void;
   fire(w: WeaponId): void; flinch(): void; hand(o: T.Vector3): T.Vector3 } // hand is the free one, the one that throws
 export interface BodyState { x: number; y: number; z: number; yaw: number; pitch: number; vx: number; vz: number; duck: number; ground: boolean; slide: boolean; dead: number; fallX: number; fallZ: number;
   vy?: number; act?: [ActId, number] | null; hold?: ActId | null; load?: number; draw?: number; scope?: number; lean?: number; sprintT?: number; vault?: boolean }
+
+/**
+ * Joins parts that never move against each other into one mesh per material, so that many figures at once stay cheap to draw.
+ * Groups stay, since they are what moves. `skip` is left alone, with everything in it. Returns what to dispose of.
+ */
+export function fuse(root: T.Object3D, skip: (o: T.Object3D) => boolean = () => false): T.BufferGeometry[] {
+  const made: T.BufferGeometry[] = [];
+  const visit = (g: T.Object3D) => {
+    if (skip(g)) return; const by = new Map<T.Material, T.Mesh[]>();
+    for (const c of g.children) if ((c as T.Mesh).isMesh && !c.children.length && c.visible && !Array.isArray((c as T.Mesh).material)) { const m = (c as T.Mesh).material as T.Material; by.set(m, [...(by.get(m) ?? []), c as T.Mesh]); }
+    for (const [m, list] of by) if (list.length > 1) {
+      const parts = list.map((o) => { o.updateMatrix(); const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); return q.applyMatrix4(o.matrix); });
+      const one = mergeGeometries(parts); for (const q of parts) q.dispose(); if (!one) continue;
+      made.push(one); g.remove(...list); const o = new T.Mesh(one, m); o.castShadow = list[0].castShadow; g.add(o);
+    }
+    for (const c of [...g.children]) visit(c);
+  };
+  visit(root); return made;
+}
 
 /** A figure whose head, trunk and legs line up with the hit shapes in shared/hit.ts. */
 export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fit?: Fit, worn: Worn = {}): Body {
@@ -209,7 +229,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
   const free = new Hand(SEEN), items = new Items(glow, true), palm = V(-6, 14, -16); arms[1].g.add(items.root);
   const limb = (m: T.Mesh, a: T.Vector3, b: T.Vector3) => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(up, tmp2.copy(b).sub(a).normalize()); };
   return {
-    root,
+    root, gun: () => gun.root, arms: arms.map((a) => a.g),
     setGun(w, f) { gun = buildFitted(w, f, worn[w], 'third'); mount(); },
     fire(w) { since = 0; if (w === 'blade') { slash = 0; side = -side; } else kick = Math.min(1.6, kick + ({ shotgun: 1.4, longrifle: 1.5, revolver: 1.2, ricochet: 1.1 }[w as string] ?? 0.55)); },
     flinch() { flinch = 1; },

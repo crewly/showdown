@@ -89,6 +89,19 @@ export const RULES = {
   maxRewind: 0.25, // seconds of lag compensation
 };
 
+/** Matches are two teams of 1 to 5. A bigger team shares about the same cover: fewer pieces and less budget for each player. */
+export const MAX_TEAM = 5;
+export function shareOf(size: number) {
+  return size <= 1 ? { budget: RULES.budget, pieces: RULES.maxObjects } : size === 2 ? { budget: 450, pieces: 3 } : { budget: 300, pieces: 2 };
+}
+/** How many players of a team that is behind get the extra budget and the extra piece. */
+export const helped = (size: number) => Math.min(size, 2);
+export type Sizes = [number, number];
+export function validSizes(v: unknown): Sizes {
+  const ok = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_TEAM;
+  return Array.isArray(v) && v.length === 2 && v.every(ok) ? [v[0], v[1]] : [1, 1];
+}
+
 /** Most rounds a match can last. First to 8 means at most 15. */
 export const MATCH_LENGTHS = [5, 9, 15, 25, 31], DEFAULT_LENGTH = 15;
 /** Building comes before round 1 and then every so many rounds: with 2, before rounds 1, 3, 5 and so on. */

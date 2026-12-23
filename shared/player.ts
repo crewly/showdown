@@ -62,7 +62,8 @@ export const currentSpread = (p: PState) => spreadOf(weaponOf(p), Math.hypot(p.v
 /** Things that bend movement: gravity wells and launch pads. */
 export interface Field { k: 'gravity' | 'pad'; x: number; y: number; z: number; yaw: number }
 export interface StepEnv {
-  world: World; fields: Field[]; other: { x: number; y: number; z: number } | null;
+  world: World; fields: Field[]; others: { x: number; y: number; z: number }[]; // everyone else who is alive
+ 
   armed: boolean; // weapons and gadgets allowed
   frozen: boolean; // may look but not move
 }
@@ -168,8 +169,7 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   }
 
   // Players push apart softly instead of blocking each other
-  const o = env.other;
-  if (o && Math.abs(o.y - p.y) < 60) {
+  for (const o of env.others) if (Math.abs(o.y - p.y) < 60) {
     const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
     if (d < 30) { const k = (30 - d) * 12 / (d || 1); p.vx += (d ? dx : 1) * k * 0.2; p.vz += dz * k * 0.2; }
   }
