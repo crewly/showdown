@@ -2,7 +2,8 @@
 import { DT, HULL, MOVE } from './config.ts';
 import { clamp, DEG, dirFrom } from './math.ts';
 import { newTrace, type World } from './world.ts';
-import { spreadOf, WEAPONS, type WeaponId } from './weapons.ts';
+import { spreadOf, type WeaponId } from './weapons.ts';
+import { fitted, SCOPE, STOCK, STOCK_FITS, type Fit, type Fits } from './attachments.ts';
 import { GADGETS, GRAV_H, GRAV_R, type GadgetId } from './gadgets.ts';
 import { CHARACTERS, type CharId } from './characters.ts';
 
@@ -25,27 +26,27 @@ export interface PState {
   slideT: number; slideCd: number; dashT: number; dashX: number; dashZ: number;
   sprint: boolean; prev: number; // buttons held last tick
   jumpBuf: number; step: number; padT: number;
-  char: CharId; weapons: WeaponId[]; slot: number; ammo: number[]; reserve: number[];
+  char: CharId; weapons: WeaponId[]; fits: Fit[]; slot: number; ammo: number[]; reserve: number[];
   next: number; reloadT: number; drawT: number; shot: number; settle: number;
   punchP: number; punchY: number; bloom: number; scope: number;
   gad: GadgetId[]; gadN: number[]; gadCd: number[]; abN: number; abCd: number;
   hp: number; alive: boolean;
 }
 
-export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: GadgetId[]): PState {
-  const weapons: WeaponId[] = [primary, side, 'blade'];
+export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: GadgetId[], fit: Fits = STOCK_FITS): PState {
+  const weapons: WeaponId[] = [primary, side, 'blade'], fits = [fit.primary, fit.side, STOCK], defs = weapons.map((w, i) => fitted(w, fits[i]));
   return {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: true, ducked: false, duck: 0,
     slideT: 0, slideCd: 0, dashT: 0, dashX: 0, dashZ: 0, sprint: false, prev: 0, jumpBuf: 0, step: 0, padT: 0,
-    char, weapons, slot: 0, ammo: weapons.map((w) => WEAPONS[w].mag), reserve: weapons.map((w) => WEAPONS[w].reserve),
+    char, weapons, fits, slot: 0, ammo: defs.map((w) => w.mag), reserve: defs.map((w) => w.reserve),
     next: 0, reloadT: 0, drawT: 0, shot: 0, settle: 0, punchP: 0, punchY: 0, bloom: 0, scope: 0,
     gad: [...gad], gadN: gad.map((g) => GADGETS[g].charges), gadCd: [0, 0], abN: CHARACTERS[char].ability.charges, abCd: 0, hp: 100, alive: true,
   };
 }
-export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
+export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], fits: [...p.fits], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
 export const eyeOf = (p: PState) => p.y + HULL.eyeStand - (HULL.eyeStand - HULL.eyeDuck) * p.duck;
 export const hullH = (p: PState) => (p.ducked ? HULL.duck : HULL.stand);
-export const weaponOf = (p: PState) => WEAPONS[p.weapons[p.slot]];
+export const weaponOf = (p: PState) => fitted(p.weapons[p.slot], p.fits[p.slot]);
 export const currentSpread = (p: PState) => spreadOf(weaponOf(p), Math.hypot(p.vx, p.vz), p.ground, p.duck, p.bloom, p.scope);
 
 /** Things that bend movement: gravity wells and launch pads. */
@@ -114,7 +115,7 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   p.sprint = (b & B.SPRINT) !== 0 && f > 0 && !(b & B.FIRE) && p.scope === 0 && !p.ducked;
   if (p.sprint) wish *= M.sprintMul;
   if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul;
-  if (p.scope > 0) wish *= 0.5;
+  if (p.scope > 0) wish *= def.scopeSpeed ?? SCOPE.speed;
 
   // Dash
   if (p.dashT > 0) {
@@ -283,7 +284,7 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
   if (!env.armed) { p.scope = 0; return; }
 
   if (c.w >= 0 && c.w < 3 && c.w !== p.slot) {
-    p.slot = c.w; p.drawT = WEAPONS[p.weapons[c.w]].draw * (char.mods.drawMul ?? 1);
+    p.slot = c.w; p.drawT = fitted(p.weapons[c.w], p.fits[c.w]).draw * (char.mods.drawMul ?? 1);
     p.reloadT = 0; p.scope = 0; p.shot = 0; p.bloom = 0; p.next = 0; p.punchP = p.punchY = 0; out.drew = true;
     return;
   }
@@ -303,8 +304,8 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
 
   // Scope
   if (w.zoom) {
-    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && p.next < w.interval - 0.2 && p.ground;
-    p.scope = clamp(p.scope + (want ? DT / 0.2 : -DT / 0.08), 0, 1);
+    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && (w.holdScope || p.next < w.interval - 0.2) && p.ground;
+    p.scope = clamp(p.scope + (want ? DT / (w.scopeIn ?? SCOPE.time) : -DT / 0.08), 0, 1);
   } else p.scope = 0;
 
   // Reload
