@@ -181,10 +181,10 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
   const edge = (m: T.MeshStandardMaterial) => {
     if (rim === null) return m;
     const k = m.clone(), col = new T.Color(rim); owned.push(k);
-    k.onBeforeCompile = (s) => { s.uniforms.uRim = { value: col }; s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'float rimK = pow(1. - saturate(dot(normalize(vViewPosition), normal)), 2.2); outgoingLight += uRim * rimK * .95;\n#include <opaque_fragment>'); };
+    k.onBeforeCompile = (s) => { s.uniforms.uRim = { value: col }; s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'float rimK = pow(1. - saturate(dot(normalize(vViewPosition), normal)), 1.7); outgoingLight += uRim * rimK * 1.5;\n#include <opaque_fragment>'); };
     return k;
   };
-  const suit = edge(paint(new T.Color(c).multiplyScalar(0.95).getHex(), 0.7)), pants = edge(paint(0x3a3f45, 0.85)), pad = edge(paint(0xe8dfce, 0.6)), skin = edge(paint(0x2b3034, 0.45, 0.2)), glow = paint(rim ?? 0x8ff0e0, 0.4, 0, 1.6);
+  const suit = edge(paint(new T.Color(c).multiplyScalar(0.95).getHex(), 0.7)), pants = edge(paint(0x6a7278, 0.85)), pad = edge(paint(0xe8dfce, 0.6)), skin = edge(paint(0x2b3034, 0.45, 0.2)), glow = paint(rim ?? 0x8ff0e0, 0.4, 0, 1.6);
   const hips = group(root, 0, 32, 0), torso = group(hips, 0, 2, 0), head = group(torso, 0, 30, 0);
   add(torso, new T.CylinderGeometry(9.6, 7.4, 17, 10), suit, 0, 14, 0).scale.set(1, 1, 0.66); add(torso, new T.CylinderGeometry(7.6, 7.2, 8, 10), pants, 0, 3, 0).scale.set(1, 1, 0.72);
   box(torso, pad, 13, 10, 3, 0, 16, -5.2, 0.08, 1.4); box(torso, skin, 12.4, 2, 10.4, 0, 1.5, 0, 0, 0.5); box(torso, glow, 5, 0.8, 0.3, 0, 18, -6.8);
