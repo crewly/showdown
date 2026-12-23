@@ -2,8 +2,8 @@
 import { Draft, MAPS, type MapDef } from './maps.ts';
 import { boxBrush, rampBrush } from './world.ts';
 
-// Both arenas are laid out so that players can build between what is already there. A gap that is meant to
-// take a piece is exactly one or two pieces wide (96 or 192). test/rules.ts lists them and tries each one.
+// Both layouts leave room to build between what is already there. They are always stretched by a third, so a gap
+// of 96 or 192 here ends up exactly one or two pieces wide (128 or 256). test/teams.ts lists them and tries each one.
 function kilnLarge(): MapDef {
   const d = new Draft(), hx = 800, hz = 544;
   d.shell(hx, hz, 208);
@@ -93,11 +93,11 @@ function stretch(m: MapDef, k: number): MapDef {
     spawns: m.spawns.map((s) => ({ ...s, x: s.x * k, z: s.z * k })), protect: m.protect.map((r) => ({ x0: r.x0 * k, z0: r.z0 * k, x1: r.x1 * k, z1: r.z1 * k })),
     critical: m.critical.map((c) => ({ x: c.x * k, y: c.y, z: c.z * k })), zone: { x: m.zone.x * k, y: m.zone.y, z: m.zone.z * k } };
 }
-/** The arena for a match: the large version as soon as either side has more than one player, and a third larger still from four. */
+/** The arena for a match. Two or three on a side play the 1v1 arena stretched so that its front line, three pieces wide, takes one more piece per extra player. Four or five play a layout of their own. */
 export function arenaFor(id: string, sizes: readonly number[]): MapDef {
   const small = MAPS[id] ?? MAPS.kiln, most = Math.max(...sizes);
   if (most < 2 || !LARGE[id]) return small();
-  return most < 4 ? LARGE[id]() : stretch(LARGE[id](), 4 / 3);
+  return most < 4 ? stretch(small(), (most + 2) / 3) : stretch(LARGE[id](), 4 / 3);
 }
 
 const APART = 62; // between teammates at the start of a round

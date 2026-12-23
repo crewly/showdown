@@ -8,6 +8,7 @@ import { Match, type Seat } from '../shared/match.ts';
 import { rng } from '../shared/math.ts';
 import { Nav } from '../shared/nav.ts';
 import { B, eyePos } from '../shared/player.ts';
+import { snapPlacement } from '../shared/snap.ts';
 import type { ServerMsg } from '../shared/protocol.ts';
 
 const test = (name: string, f: () => void) => { const t = performance.now(); f(); console.log(`ok   ${name} (${Math.round(performance.now() - t)} ms)`); };
@@ -36,7 +37,7 @@ test('newcomers even the teams out, and can change sides while there is room', (
 });
 test('a duel keeps its arena, budget and pieces; bigger teams share', () => {
   const floor = (a: { hx: number; hz: number }) => a.hx * a.hz;
-  for (const id of MAP_IDS) { assert.equal(floor(arenaFor(id, [1, 1])), floor(MAPS[id]())); assert.ok(floor(arenaFor(id, [2, 2])) >= floor(MAPS[id]())); assert.ok(floor(arenaFor(id, [1, 5])) > floor(arenaFor(id, [2, 2]))); }
+  for (const id of MAP_IDS) { assert.equal(floor(arenaFor(id, [1, 1])), floor(MAPS[id]())); for (let n = 2; n <= 4; n++) assert.ok(floor(arenaFor(id, [1, n])) > floor(arenaFor(id, [1, n - 1]))); }
   assert.deepEqual([1, 2, 3, 4, 5].map((n) => shareOf(n).pieces), [5, 3, 2, 2, 2]);
   const { m } = match([2, 5]); m.begin(); for (const s of m.seats) { assert.equal(s.budget, shareOf(m.sizes[s.team]).budget); assert.equal(m.cap(s), shareOf(m.sizes[s.team]).pieces); }
 });
@@ -48,11 +49,25 @@ test('nobody can see a rival from where they start, and everybody has room', () 
     const nav = new Nav(a, w); for (const p of at(0)) for (const q of at(1)) assert.ok(nav.path(nav.nearest(p.x, 0, p.z), nav.nearest(q.x, 0, q.z), () => 0)?.length, `${id} ${n}v${n}: no way across`);
   }
 });
+// Where a piece closes a gap between fixed cover: [x, z, rotation]. 6 stands along z, 0 along x
+const GAPS: Record<string, [number, number, number][]> = {
+  kiln: [[-584, -496, 6], [-584, -240, 6], [-584, 240, 6], [-584, 496, 6], [-304, -400, 6], [-304, -288, 6], [-240, -216, 0], [-368, -88, 0], [-368, 88, 0], [-424, 144, 6], [-312, 240, 6], [-256, 112, 0], [-528, 300, 0], [-420, 496, 6], [-208, 496, 6]],
+  overpass: [[-504, -464, 6], [-504, -240, 6], [-504, 240, 6], [-504, 464, 6], [-448, 0, 0], [-448, 360, 0], [-376, 464, 6], [-360, -368, 6], [-360, -144, 6], [-304, 80, 0], [-184, 16, 6]],
+};
+test('pieces fit the gaps in the team arenas', () => {
+  const fits = (id: string, n: number, x: number, z: number, rot: number) => { const { m } = match([n, n], id); m.begin(); for (const kind of ['barrier', 'wall'] as const) { const q = snapPlacement({ kind, x: x + 9, y: 0, z: z - 12, rot }, m.placeCtx(m.seats[0], true)), why = `${id} ${n}v${n} ${kind} at ${Math.round(x)}, ${Math.round(z)}`; assert.ok(q.verdict.ok, `${why}: ${(q.verdict as any).why}`); assert.ok(q.snapped, why); } };
+  for (const id of MAP_IDS) {
+    // The front line of the 1v1 arena, one piece wider for each extra player: a piece in every place from end to end
+    const x = id === 'kiln' ? -224 : -192;
+    for (const n of [2, 3]) { const k = (n + 2) / 3, wide = 384 * k; assert.equal(wide / 128, n + 2); for (const end of [-1, 1]) fits(id, n, x * k, end * (wide / 2 - 64), 6); }
+    for (const [gx, gz, rot] of GAPS[id]) fits(id, 5, gx * 4 / 3, gz * 4 / 3, rot);
+  }
+});
 test('teammates can’t hurt each other, by hand or by bullet', () => {
   const { m, t } = match([2, 2]); fight(m); const [a, b] = t(0), [x] = t(1), hp = b.ps.hp;
   m.damage(b, a, 50, 'carbine', false, 0, 0, 0); assert.equal(b.ps.hp, hp); m.damage(x, a, 50, 'carbine', false, 0, 0, 0); assert.equal(x.ps.hp, hp - 50);
   // the teammate stands between the shooter and the rival: the bullet flies on
-  const z = a.ps.z; for (const [s, d] of [[b, 60], [x, 120]] as const) { s.ps.x = a.ps.x; s.ps.z = z; s.ps.y = a.ps.y; const f = Math.sign(-a.ps.x); s.ps.x += f * d; }
+  for (const [s, d] of [[b, 60], [x, 120]] as const) { s.ps.x = a.ps.x; s.ps.y = a.ps.y; s.ps.z = a.ps.z + d; }
   const e = eyePos(a.ps), f = eyePos(x.ps), yaw = Math.atan2(-(f.x - e.x), -(f.z - e.z)); let k = a.ack; const was = x.ps.hp;
   for (let i = 0; i < 40 && x.ps.hp === was; i++) { m.message(a, { t: 'c', c: [{ s: ++k, b: B.FIRE, y: yaw, p: -0.12, v: m.tick, w: -1 }] }); m.step(); }
   assert.ok(x.ps.hp < was, 'the bullet stopped at a teammate'); assert.equal(b.ps.hp, hp);
