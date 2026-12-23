@@ -1,8 +1,12 @@
 // Builds one self-contained page (dist/showdown.html) and the server (dist/server.mjs).
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 mkdirSync('dist', { recursive: true });
-const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none', loader: { '.mp3': 'base64', '.svg': 'text' } });
+// A fingerprint of the rules. The page and the server must carry the same one, or their simulations would disagree.
+const rules = createHash('sha256'); for (const f of readdirSync('shared').sort()) rules.update(f).update(readFileSync(`shared/${f}`, 'utf8').replace(/\r/g, ''));
+const define = { RULES_VERSION: JSON.stringify(rules.digest('hex').slice(0, 10)) };
+const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, define, legalComments: 'none', loader: { '.mp3': 'base64', '.svg': 'text' } });
 const code = js.outputFiles[0].text.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
 const read = (f) => readFileSync(`client/${f}`, 'utf8');
 // The fonts travel inside the page, so nothing is fetched from anywhere else
@@ -15,5 +19,5 @@ if (server && !/^https?:\/\/[\w.:-]+$/.test(server)) throw new Error('SHOWDOWN_S
 mkdirSync('dist/site', { recursive: true });
 cpSync('client/brand/site', 'dist/site', { recursive: true }); // tab and home-screen icons
 writeFileSync('dist/site/index.html', server ? html.replace('<meta charset="utf-8">', `<meta charset="utf-8"><meta name="showdown-server" content="${server}">`) : html);
-await build({ entryPoints: ['server/index.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: 'dist/server.mjs', external: ['bufferutil', 'utf-8-validate'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" }, logLevel: 'warning' });
+await build({ entryPoints: ['server/index.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: 'dist/server.mjs', define, external: ['bufferutil', 'utf-8-validate'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" }, logLevel: 'warning' });
 console.log(`page ${(html.length / 1024).toFixed(0)} KB`);

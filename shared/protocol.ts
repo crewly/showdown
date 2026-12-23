@@ -35,8 +35,12 @@ export type Ev =
   | { k: 'deny'; why: string }
   | { k: 'round'; win: number; why: string } | { k: 'phasechange'; ph: Phase } | { k: 'zone' };
 
+/** Set by the build from the contents of shared/. Tests run without it. */
+declare const RULES_VERSION: string;
+export const VERSION = typeof RULES_VERSION === 'string' ? RULES_VERSION : 'dev';
+
 export type ServerMsg =
-  | { t: 'full'; you: number; map: string; rounds: number; round: number; ot: boolean; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
+  | { t: 'full'; v: string; you: number; map: string; rounds: number; round: number; ot: boolean; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
   | { t: 'seats'; seats: SeatInfo[]; round: number; ot: boolean }
   | { t: 's'; k: number; a: number; me: PState; op: Rival | null; en: EntNet[]; ev: Ev[]; ph: Phase; tl: number; zp: [number, number]; zo: boolean; pr: number }
   | { t: 'pong'; c: number }

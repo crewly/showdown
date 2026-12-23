@@ -24,6 +24,9 @@ const walk: Play = (d) => (markDist(d) > 20 ? go(d.mark!) : {});
 const hitAt = (x: number, y: number, z = YARD.range.z): Play => (_d, n) => ({ b: n > 30 && n % 40 < 12 ? B.FIRE : 0, at: { x, y, z } });
 const slideRun: Play = (d, n) => ({ b: B.FWD | B.SPRINT | (n % 72 > 40 || (d.p.x > YARD.slide.beams[0] - 110 && d.p.x < YARD.slide.beams[0] + 40) ? B.CROUCH : 0), yaw: -Math.PI / 2 });
 
+/** Tries spots on the near half until the referee takes one. */
+const putUp = (rot: number): Play => (d, n) => { if (n % 20 === 10) d.message(d.me, { t: 'place', kind: 'barrier', x: -640 + ((n * 7) % 500), y: 0, z: -300 + ((n * 13) % 600), rot }); return {}; };
+
 const PLAY: Record<string, Play[]> = {
   basics: [(d) => ({ at: { ...d.mark!, y: 50 } }), walk, (d) => go(d.mark!, B.FWD | B.SPRINT), (d) => go(d.mark!, B.FWD | (d.p.x > YARD.course.wall - 60 && d.p.x < YARD.course.wall && d.tick % 8 < 4 ? B.JUMP : 0)), (d) => go(d.mark!, B.FWD | B.CROUCH), shoot(), shoot(64), use(B.RELOAD), () => ({ w: 1 }), use(B.G1, () => ({ x: 250, y: 0, z: YARD.course.z }))],
   slide: [(d) => ({ b: B.FWD | B.SPRINT | (d.p.x > YARD.slide.beams[0] - 110 ? B.CROUCH : 0), yaw: -Math.PI / 2 }), (d, n) => (d.p.x < YARD.slide.beams[0] + 60 ? { b: B.FWD | B.SPRINT | (d.p.x > YARD.slide.beams[0] - 110 ? B.CROUCH : 0), yaw: -Math.PI / 2 } : shoot()(d, 31 + (n % 40)))],
@@ -31,7 +34,8 @@ const PLAY: Record<string, Play[]> = {
   lean: [walk, () => ({ b: B.LEANR, yaw: -Math.PI / 2 }), (d, n) => { const m = shoot(60)(d, n); return { ...m, b: m.b! | B.LEANR }; }],
   quiet: [(d) => go(d.mark!, B.FWD | B.WALK), knife],
   zone: [(d) => (markDist(d) > 50 ? walk(d, 0) : {}), (d, n) => (d.foe1.ps.alive && Math.abs(d.foe1.ps.x) < 200 ? shoot()(d, n) : markDist(d) > 40 ? walk(d, n) : {}), (d) => (markDist(d) > 40 ? go(d.mark!, B.FWD | B.SPRINT) : {})],
-  recoil: [() => ({ b: B.FIRE, yaw: -Math.PI / 2 }), (d, n) => ({ b: n > 30 && n % 160 < 90 ? B.FIRE : 0, at: d.chest(d.foe1) })], cover: [shoot(20), shoot()], parts: [() => ({ b: B.ALT, yaw: -Math.PI / 2 }), shoot()],
+  recoil: [() => ({ b: B.FIRE, yaw: -Math.PI / 2 }), (d, n) => ({ b: n > 30 && n % 160 < 90 ? B.FIRE : 0, at: d.chest(d.foe1) })], cover: [shoot(20), shoot(), hitAt(-90, 20, YARD.range.z + 50)],
+  build: [putUp(0), putUp(3), (d, n) => { const o = [...d.objects.values()].find((q) => q.owner === 0); if (n === 20 && o) d.message(d.me, { t: 'sell', id: o.id }); return {}; }, (d, n) => { if (n === 20) d.message(d.me, { t: 'ready' }); return {}; }], parts: [() => ({ b: B.ALT, yaw: -Math.PI / 2 }), shoot()],
   'gad:wall': [use(B.G1), hitAt(-160, 40)], 'gad:smoke': [use(B.G1, (d) => ({ ...atMark(d), y: 40 })), shoot()], 'gad:breach': [use(B.G1, () => ({ x: -120, y: 70, z: YARD.range.z })), hitAt(-240, 60)],
   'gad:decoy': [(d, n) => (n < 60 ? use(B.G1, (q) => q.chest(q.foe1))(d, n) : shoot()(d, n)), (d, n) => { const e = d.has('decoy', 1); return { b: n > 30 && n % 30 < 8 ? B.FIRE : 0, at: e ? { x: e.x, y: e.y + 40, z: e.z } : undefined }; }],
   'gad:sensor': [use(B.G1, atMark), (d) => go(d.mark!, B.FWD | B.CROUCH)], 'gad:beacon': [use(B.G1), walk, use(B.G1), hitAt(-160, 5)],

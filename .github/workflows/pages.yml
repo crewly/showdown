@@ -30,3 +30,8 @@ jobs:
           path: dist/site
       - id: deploy
         uses: actions/deploy-pages@v4
+      # Render only updates by itself when a GitHub account is connected there. The secret RENDER_DEPLOY_HOOK holds the service's deploy hook.
+      - name: Update the online server
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null; else echo "No RENDER_DEPLOY_HOOK secret, so the server was not updated."; fi

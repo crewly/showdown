@@ -11,6 +11,7 @@ import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, type ObjKind, type Placed } fro
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, eyePos, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
+import { VERSION } from './protocol.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
 import { validWorn } from './skins.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
@@ -74,7 +75,7 @@ export class Match {
   /** How many placed objects this player may keep. */
   cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
   private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', v: VERSION, you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
   seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
 

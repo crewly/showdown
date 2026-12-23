@@ -46,7 +46,7 @@ export class Hud {
   /** Is the pointer over a panel instead of the arena? */
   get over() { const i = this.input; return !i.touch && [this.e.shelf, ...this.e.build.querySelectorAll('.acts > *')].some((q) => { const b = q.getBoundingClientRect(); return i.cx >= b.left && i.cx <= b.right && i.cy >= b.top && i.cy <= b.bottom; }); }
   /** How much of each screen edge the build panels cover. */
-  inset() { const a = this.e.shelf.getBoundingClientRect(), b = this.e.bKit.parentElement!.getBoundingClientRect(), t = this.root.querySelector('.top')!.getBoundingClientRect(); return { l: a.right + 6, r: innerWidth - b.left + 6, t: t.bottom + 4, b: 8 }; }
+  inset() { const a = this.e.shelf.getBoundingClientRect(), b = this.e.bKit.parentElement!.getBoundingClientRect(), t = this.root.querySelector('.top')!.getBoundingClientRect(); return { l: a.right + 6, r: innerWidth - b.left + 6, t: Math.max(t.bottom, this.root.querySelector('.coach:not(.hide)')?.getBoundingClientRect().bottom ?? 0) + 4, b: 8 }; }
   private pulled = false; private aim: HTMLElement | null = null; private g: Game | null = null;
   private buttons() {
     const b = (id: string, label: string, size: number, right: number, bottom: number, a: Parameters<Input['button']>[1], mode: 'hold' | 'tap' | 'toggle' = 'hold') => { const e = h('div', `tb ${id}`, '', this.touch); if (id in SIGNS) e.append(icon(SIGNS[id])); else e.textContent = label; if (id in SIGNS && label) h('em', '', label, e); e.style.cssText = `width:${size}px;height:${size}px;${right >= 0 ? `right:calc(${right}px + env(safe-area-inset-right))` : `left:calc(${-right}px + env(safe-area-inset-left))`};bottom:${bottom}px`; if (a) this.input.button(e, a, mode); this.tb[id] = e; return e; };
