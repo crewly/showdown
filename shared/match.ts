@@ -1,6 +1,6 @@
 // The referee. It owns the real state of a match and never trusts a client. The same class runs in the
 // Node server for online matches and inside the browser for matches against a bot.
-import { DT, HULL, MOVE, RULES, TICK } from './config.ts';
+import { DEFAULT_BUILD, DT, HULL, MOVE, RULES, TICK } from './config.ts';
 import { CHARACTERS, CHAR_IDS, type CharId } from './characters.ts';
 import { BREACH_R, GADGETS, GRAV_R, SENSOR_R, SMOKE_R, type GadgetId } from './gadgets.ts';
 import { hitBody, sphere, type Part } from './hit.ts';
@@ -25,12 +25,12 @@ export interface Ent {
 export interface Seat {
   id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
   hist: { k: number; x: number; y: number; z: number; duck: number; lean: number; yaw: number }[];
-  score: number; budget: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
+  score: number; budget: number; kept: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
   send: (m: ServerMsg) => void; revealed: number; jammed: number; teleAt: number; placeCredit: number; burnt: number;
   stats: { shots: number; hits: number; damage: number; heads: number };
 }
 export interface Brain { think(m: Match, me: Seat, foe: Seat): Cmd; hear(x: number, y: number, z: number): void; hurt(x: number, z: number): void; phase(m: Match, me: Seat): void }
-export interface MatchOpts { map: string; rounds: number; seed?: number; code?: string; snapEvery?: number; tunable?: boolean; onDone?: (win: number) => void }
+export interface MatchOpts { map: string; rounds: number; build?: number; seed?: number; code?: string; snapEvery?: number; tunable?: boolean; onDone?: (win: number) => void }
 
 export const DEFAULT_LOADOUT: Loadout = { primary: 'carbine', side: 'revolver', gad: ['wall', 'smoke'] };
 const tr = newTrace(), tr2 = newTrace();
@@ -63,7 +63,7 @@ export class Match {
     if (!CHAR_IDS.includes(char)) char = 'vex';
     const s: Seat = {
       ult: 0, ultAt: 0, seen: 0, touch: false,
-      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
+      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0, kept: 0,
       ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, burnt: 0, stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
     };
     this.seats.push(s);
@@ -73,9 +73,10 @@ export class Match {
   begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
   info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
   /** How many placed objects this player may keep. */
-  cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
+  /** Pieces a player may have. Whoever caught up on score keeps the extra one they already own. */
+  cap(s: Seat) { return Math.max(RULES.maxObjects + (this.behind(s) ? 1 : 0), s.kept); }
   private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', v: VERSION, you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', v: VERSION, you: s.id, map: this.map.id, rounds: this.opts.rounds, build: this.every, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
   seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
 
@@ -202,7 +203,7 @@ export class Match {
     const last = this.need() - 1, fresh = !this.overtime && last > 0 && this.seats.every((s) => s.score === last);
     if (fresh) { this.overtime = true; this.clearAll(); }
     this.reset();
-    if (fresh || (!this.overtime && (this.round - 1) % RULES.buildEvery === 0)) this.startBuild(); else this.startLive();
+    if (fresh || (!this.overtime && (this.round - 1) % this.every === 0)) this.startBuild(); else this.startLive();
     this.seatsChanged();
   }
   private reset() {
@@ -214,7 +215,8 @@ export class Match {
     this.world.gateOn = true;
     for (const o of this.objects.values()) if (o.hp < o.max) { o.hp = o.max; this.all({ k: 'objh', id: o.id, hp: o.hp }); }
     for (const s of this.seats) {
-      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0) - this.worth(s.id);
+      // Never below zero: somebody no longer behind on score can own more than the normal budget, and must be able to move it
+      s.budget = Math.max(0, Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0) - this.worth(s.id)); s.kept = this.countOf(s.id);
       this.spawn(s);
     }
     this.setPhase('build', RULES.buildTime);
@@ -233,6 +235,8 @@ export class Match {
     this.setPhase('over', RULES.roundEndTime); this.seatsChanged();
   }
   forfeit(s: Seat) { const w = 1 - s.id; if (this.phase === 'done' || !this.seats[w]) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); this.seats[w].score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
+  /** Rounds from one build phase to the next. */
+  get every() { return this.opts.build ?? DEFAULT_BUILD; }
   need() { return Math.ceil(this.opts.rounds / 2); }
 
   // ---------- main loop ----------

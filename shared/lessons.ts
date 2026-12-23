@@ -4,7 +4,7 @@ import { ABILITY_LESSONS, PASSIVE_LESSONS, ULTIMATE_LESSONS } from './lessons-ch
 import { GADGET_LESSONS } from './lessons-gadgets.ts';
 import { CHARACTERS, CHAR_IDS } from './characters.ts';
 import { OPTICS, STOCK } from './attachments.ts';
-import { RULES } from './config.ts';
+import { DEFAULT_BUILD, RULES } from './config.ts';
 import { EAST, harass, watch, WEST, type Drill, type Lesson, type Spot, type Step } from './drill.ts';
 import { GADGETS, GADGET_IDS, type GadgetId } from './gadgets.ts';
 import { OBJECTS } from './objects.ts';
@@ -61,7 +61,7 @@ const build: Lesson = {
     { say: 'Pick a piece, then click the floor of your half to place it.', touch: 'Drag a piece onto your half, then tap {place}.', why: 'Hatched floor has to stay open, so nobody gets walled in.', done: (d) => mine(d).length > 0 },
     { say: 'Place another one, turned with {turn} or the mouse wheel.', touch: 'Drag out another, tap {turn}, then {place}.', done: (d) => { const l = mine(d); return l.some((o) => (o.rot - l[0].rot) % 12 !== 0); } },
     { say: 'Take one back: point at it and press {remove}.', touch: 'Take one back: tap it, then tap {remove}.', why: `You get all of its money back. The ${RULES.budget} covers everything you have standing.`, start: (d) => { d.mem.had = mine(d).length; }, done: (d) => { const n = mine(d).length, had = d.get('had'); d.mem.had = n; return n < had; } },
-    { say: 'All set? Press {ready}.', touch: 'All set? Tap {ready}.', why: `You can have ${RULES.maxObjects} pieces, and they stay up until somebody breaks them. You build again every ${RULES.buildEvery} rounds.`, done: (d) => d.me.ready },
+    { say: 'All set? Press {ready}.', touch: 'All set? Tap {ready}.', why: `You can have ${RULES.maxObjects} pieces, and they stay up until somebody breaks them. You build again every ${DEFAULT_BUILD} rounds, unless you change it in the menu.`, done: (d) => d.me.ready },
   ],
 };
 

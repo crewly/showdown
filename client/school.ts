@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { CHARACTERS, CHAR_IDS, type CharId } from '../shared/characters.ts';
 import { applyMove } from '../shared/attachments.ts';
-import { FEELS, RULES } from '../shared/config.ts';
+import { DEFAULT_BUILD, FEELS, RULES } from '../shared/config.ts';
 import { Drill, harass, pace, WEST, type Lesson } from '../shared/drill.ts';
 import { GADGETS, type GadgetId } from '../shared/gadgets.ts';
 import { FIRST, GROUPS, LESSONS, RANGE } from '../shared/lessons.ts';
@@ -42,7 +42,7 @@ interface Tip { say: string; touch?: string; when(g: Game): boolean; done(g: Gam
 const live = (g: Game) => g.phase === 'live' && g.me.alive;
 const TIPS: Tip[] = [
   { say: 'Put a piece or two where you want cover. Then press {ready} to start.', when: (g) => g.phase === 'build' && g.round === 1, done: (g) => g.phase !== 'build', time: 99 },
-  { say: `What you built is still standing. You build again before round ${RULES.buildEvery + 1}.`, when: (g) => live(g) && g.round === 2, done: () => false, time: 6 },
+  { say: `What you built is still standing. You build again before round ${DEFAULT_BUILD + 1}.`, when: (g) => live(g) && g.round === DEFAULT_BUILD, done: () => false, time: 6 },
   { say: 'Time to build again. Mend what was broken, or try another spot.', when: (g) => g.phase === 'build' && g.round > 1 && !g.ot, done: (g) => g.phase !== 'build', time: 99 },
   { say: 'One round decides it. Everything built is gone, so place new cover.', when: (g) => g.phase === 'build' && g.ot, done: (g) => g.phase !== 'build', time: 99 },
   { say: 'Find your rival. Sprinting is fast but loud, so walk when you get close.', when: live, done: () => false, time: 6 },
@@ -118,7 +118,7 @@ export class School {
     if (l.free) queueMicrotask(() => { this.arrange(); });
   }
   /** A real match against the easiest bot, on the first arena, with tips. */
-  first() { const { d } = this; if (d.game()) d.leave(); this.reset(); this.firstMatch = true; this.tips = [...TIPS]; d.begin(new LocalLink({ map: 'kiln', rounds: 5, skill: 0, name: d.s.name, char: d.s.char, load: d.s.load })); }
+  first() { const { d } = this; if (d.game()) d.leave(); this.reset(); this.firstMatch = true; this.tips = [...TIPS]; d.begin(new LocalLink({ map: 'kiln', rounds: 5, build: DEFAULT_BUILD, skill: 0, name: d.s.name, char: d.s.char, load: d.s.load })); }
   /** Called when any match ends or is left. */
   reset() { this.lesson = null; this.link = null; this.firstMatch = false; this.tip = null; this.tips = []; this.ended = false; this.key = ''; this.beam = null; this.stage = null; for (const e of [this.panel, this.meter, this.way, this.spray]) e.classList.add('hide'); this.d.hud.root.classList.remove('drill', 'timed'); this.pulse([]); }
   /** The first match is over. Adds what comes next to the result screen. */

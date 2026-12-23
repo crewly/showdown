@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { applyMove } from '../shared/attachments.ts';
 import { CHARACTERS } from '../shared/characters.ts';
-import { DT, HULL, MOVE, RULES, TICK } from '../shared/config.ts';
+import { DEFAULT_BUILD, DT, HULL, MOVE, RULES, TICK } from '../shared/config.ts';
 import { GADGETS } from '../shared/gadgets.ts';
 import { quickSpot } from '../shared/match.ts';
 import { MAPS, worldFor, type MapDef } from '../shared/maps.ts';
@@ -51,7 +51,7 @@ export class Game {
     }
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
-    applyMove(m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
+    applyMove(m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.every = m.build; this.code = m.code; this.snapEvery = m.snapEvery;
     this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.board = new Board(this.map, this.you); this.pictures = piecePictures(this.r, BUILD_KINDS, TEAM.me, this.stage.paint); this.item = this.spot = null; this.high = 0; this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
     this.stage.handOf = (seat) => (seat === this.you ? (this.me?.alive && this.vm.ready ? this.vm.handWorld(this.cam, new T.Vector3()) : null) : this.body?.root.visible ? this.body.hand(new T.Vector3()) : null);
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); this.vm.worn = m.seats[m.you].skins ?? {}; for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
@@ -166,8 +166,8 @@ export class Game {
   /** Why this kind of piece can't be bought right now, or nothing. */
   cannot(k: ObjKind): string { const s = this.seats[this.you], d = OBJECTS[k]; if (!s) return ''; if (this.count() >= s.cap) return `All ${s.cap} pieces are placed`; if (d.most && this.count(k) >= d.most) return `Only ${d.most} of these`; return s.budget < d.cost ? 'Not enough budget' : ''; }
   /** Rounds still to play before the next build phase, after the current one. Null when no more building comes. */
-  buildIn(): number | null { return this.ot ? null : RULES.buildEvery - 1 - ((this.round - 1) % RULES.buildEvery); }
-  ot = false;
+  buildIn(): number | null { return this.ot ? null : this.every - 1 - ((this.round - 1) % this.every); }
+  ot = false; every = DEFAULT_BUILD;
   count(k?: ObjKind) { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until && (!k || o.kind === k)) n++; return n; }
   place() {
     if (this.phase !== 'build') return; if (this.hover) { this.pickUp(this.hover); return; } if (!this.item || !this.spot || this.hud.over) return;

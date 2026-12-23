@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { DT, FEELS, HULL, MOVE, RULES } from '../shared/config.ts';
 import { applyMove } from '../shared/attachments.ts';
-import type { CharId } from '../shared/characters.ts';
+import { CHARACTERS, type CharId } from '../shared/characters.ts';
 import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
 import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
 import { rng } from '../shared/math.ts';
@@ -85,6 +85,15 @@ test('the budget covers what is standing, and taking a piece back refunds all of
   m.hurtObject(w.id, 100); (m as any).startBuild(-1); assert.equal(s.budget, full - 225, 'the next build phase brings no extra money'); assert.equal(m.objects.get(w.id)!.hp, w.max, 'repaired');
   for (let i = 0; i < 8; i++) { s.placeCredit = 5; m.place(s, 'barrier', -540 + i * 60, 0, 200, 6); } assert.ok(m.countOf(0) <= m.cap(s) && s.budget >= 0);
 });
+test('after catching up on score, the extra piece can still be moved but not added to', () => {
+  const m = live('kiln'), s = m.seats[0]; m.seats[1].score = 1; (m as any).startBuild(); assert.equal(m.cap(s), RULES.maxObjects + 1); assert.equal(s.budget, RULES.budget * (CHARACTERS.mason.mods.budget ?? 1) + RULES.behindBonus);
+  const spots: number[][] = []; for (const z of [-280, -200, -120, 120, 200, 280]) for (const x of [-560, -480, -400, -320]) spots.push([x, z]);
+  s.budget = 5000; for (const [x, z] of spots) { s.placeCredit = 5; m.place(s, 'wall', x, 0, z, 6); m.place(s, 'barrier', x, 0, z, 6); } const n = m.countOf(0); assert.equal(n, RULES.maxObjects + 1);
+  s.score = 1; (m as any).startBuild(); assert.equal(m.cap(s), n); assert.ok(s.budget >= 0);
+  const o = [...m.objects.values()].find((q) => q.owner === 0)!; s.budget = 0; m.message(s, { t: 'sell', id: o.id }); s.placeCredit = 5; assert.ok(m.place(s, o.kind, o.x, 0, o.z, o.rot), 'back where it was'); assert.equal(m.countOf(0), n); assert.equal(s.budget, 0);
+  for (const [x, z] of spots) { s.budget = 5000; s.placeCredit = 5; assert.equal(m.place(s, 'barrier', x, 0, z, 6), false); }
+  for (const q of [...m.objects.values()].slice(0, 2)) m.message(s, { t: 'sell', id: q.id }); (m as any).startBuild(); assert.equal(m.cap(s), RULES.maxObjects, 'the extra place goes with the piece');
+});
 test('players stand still while building', () => { const m = live('kiln'), s = m.seats[0], x = s.ps.x; for (let i = 1; i < 60; i++) { m.message(s, { t: 'c', c: [cmd(i, B.FWD | B.JUMP, s.ps.yaw)] }); m.step(); } assert.ok(Math.abs(s.ps.x - x) < 0.5); });
 test('a gun slit shows the head and nothing else', () => {
   const w = flat(); w.dynamics = brushesFor({ id: 1, kind: 'slit', owner: 0, x: 0, y: 0, z: 0, rot: 0, hp: 1, max: 1, until: 0, phase: 0 }); const me = { x: 0, y: HULL.eyeStand, z: 30 };
@@ -134,13 +143,20 @@ test('a hidden rival is not sent, and ultimates wait for their warning', () => {
     if (char !== 'iris' && char !== 'vex') assert.ok(n.ents.length + n.objects.size > before, char); assert.equal(n.nav.audit([]), null);
   }
 });
-test('building comes every third round, and overtime starts from an empty arena', () => {
+test('building comes every second round, and overtime starts from an empty arena', () => {
   const m = new Match({ map: 'kiln', rounds: 9, seed: 4 }); m.join('a', 'mason', silent); m.join('b', 'vex', silent); m.begin(); const at = (): string => m.phase, built: number[] = [], budgets: number[][] = [];
   const next = (win: number) => { while (m.phase !== 'live') { if (m.phase === 'build' && built.at(-1) !== m.round) { built.push(m.round); budgets.push(m.seats.map((s) => s.budget)); const s = m.seats[0]; s.ps.x = -500; s.ps.z = 140; s.placeCredit = 5; m.place(s, 'barrier', -460, 0, 200, 0); } m.left = Math.min(m.left, 0.05); m.step(); } const lose = m.seats[1 - win]; m.damage(lose, m.seats[win], 500, 'carbine', false, 0, 0, 0); m.step(); };
-  for (const w of [0, 0, 1, 1]) next(w); assert.deepEqual(built, [1, 4]); assert.ok(m.objects.size > 0, 'pieces stay between rounds');
-  for (const w of [0, 1, 0]) next(w); assert.deepEqual(built, [1, 4, 7]); assert.equal(budgets[1][1] - budgets[0][1], RULES.behindBonus, 'behind on score at round 4');
+  for (const w of [0, 0, 1, 1]) next(w); assert.deepEqual(built, [1, 3]); assert.ok(m.objects.size > 0, 'pieces stay between rounds');
+  for (const w of [0, 1, 0]) next(w); assert.deepEqual(built, [1, 3, 5, 7]); assert.equal(budgets[1][1] - budgets[0][1], RULES.behindBonus, 'behind on score at round 3');
   next(1); assert.deepEqual(m.seats.map((s) => s.score), [4, 4]); const old = [...m.objects.keys()]; assert.ok(old.length); while (at() === 'over') m.step(); assert.equal(at(), 'build'); assert.equal(m.overtime, true); assert.equal(m.objects.size, 0, 'arena cleared'); assert.equal(m.seats[0].budget - m.seats[1].budget, Math.round(RULES.budget * 0.25));
   next(0); while (at() === 'over') m.step(); assert.equal(at(), 'done'); m.begin(); assert.equal(m.overtime, false); assert.equal(m.round, 1);
+});
+test('a match can build more or less often', () => {
+  for (const [build, want] of [[1, [1, 2, 3, 4, 5, 6]], [2, [1, 3, 5]], [3, [1, 4]], [4, [1, 5]]] as [number, number[]][]) {
+    const m = new Match({ map: 'kiln', rounds: 31, build, seed: 4 }); m.join('a', 'mason', silent); m.join('b', 'vex', silent); m.begin(); const built: number[] = [];
+    while (m.round < 7) { if (m.phase === 'build' && built.at(-1) !== m.round) built.push(m.round); if (m.phase === 'live') m.damage(m.seats[m.round % 2], m.seats[1 - (m.round % 2)], 500, 'carbine', false, 0, 0, 0); else m.left = Math.min(m.left, 0.05); m.step(); }
+    assert.deepEqual(built, want, `every ${build}`);
+  }
 });
 test('a copy of a player holds the gun its owner really has, even out of sight and after a loadout change', () => {
   let last: any; const m = new Match({ map: 'kiln', rounds: 9, seed: 4 }); m.join('a', 'wisp', silent, null, { ...DEFAULT_LOADOUT, primary: 'carbine' }); m.join('b', 'vex', (x: any) => { if (x.t === 's') last = x; }); m.begin();

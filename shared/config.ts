@@ -78,7 +78,6 @@ export const RULES = {
   zoneRadius: 96,
   roundEndTime: 4.5,
   overtimeDrain: 6, // hp per second outside the zone after time runs out
-  buildEvery: 3, // building comes before rounds 1, 4, 7 and so on
   budget: 600, // what a player's standing pieces may cost together. Not new money every time: a piece taken back is refunded in full
   behindBonus: 150, // for whoever has won fewer rounds
   maxObjects: 5, // per player. Whoever has won fewer rounds may keep one more
@@ -92,3 +91,5 @@ export const RULES = {
 
 /** Most rounds a match can last. First to 8 means at most 15. */
 export const MATCH_LENGTHS = [5, 9, 15, 25, 31], DEFAULT_LENGTH = 15;
+/** Building comes before round 1 and then every so many rounds: with 2, before rounds 1, 3, 5 and so on. */
+export const BUILD_EVERY = [1, 2, 3, 4], DEFAULT_BUILD = 2;
