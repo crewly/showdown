@@ -16,7 +16,8 @@ A round-based 1v1 arena shooter for the browser. Build cover, then fight. Plays 
 **Online matches.** They need the small Node server, which keeps no files and fits a free plan. On Render, choose New, Blueprint, and pick this repository: `render.yaml` does the rest. Any host that runs Node or the included `Dockerfile` also works. Then:
 
 1. In this repository, under Settings, Secrets and variables, Actions, Variables, add `SHOWDOWN_SERVER` with the server's address, such as `https://showdown.onrender.com`, and run the publish workflow again.
-2. On the server, `ALLOWED_ORIGINS` lists the sites that may connect. `render.yaml` sets it for this repository's page.
+2. To update the server with every push, copy the Deploy Hook from the service's settings on Render into a repository secret named `RENDER_DEPLOY_HOOK`. Otherwise deploy the latest commit by hand there: a page and a server with different rules refuse to play together.
+3. On the server, `ALLOWED_ORIGINS` lists the sites that may connect. `render.yaml` sets it for this repository's page.
 
 The server also serves the game itself, so its own address works too.
 

@@ -4,6 +4,7 @@ import { CHAR_IDS, type CharId } from '../shared/characters.ts';
 import { applyMove } from '../shared/attachments.ts';
 import { FEELS, type Feel } from '../shared/config.ts';
 import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
+import { VERSION } from '../shared/protocol.ts';
 import type { ClientMsg, Loadout, ServerMsg } from '../shared/protocol.ts';
 
 import { randomWorn } from '../shared/skins.ts';
@@ -31,7 +32,7 @@ export class SocketLink implements Link {
     if (this.done) return; this.onstate(this.tries ? 'Waking the server. This can take a minute on a free host.' : 'Connecting');
     const ws = (this.ws = new WebSocket(`${this.server.replace(/^http/, 'ws').replace(/\/$/, '')}/ws`));
     ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ t: 'hello', token: this.token, ...this.hello })); };
-    ws.onmessage = (e) => { const m = JSON.parse(e.data) as ServerMsg; if (m.t === 'full') this.hello.code = m.code; if (m.t === 'err') this.done = true; this.onmsg(m); };
+    ws.onmessage = (e) => { let m = JSON.parse(e.data) as ServerMsg; if (m.t === 'full' && m.v !== VERSION) { ws.close(); m = { t: 'err', why: `This page and the game server run different versions. Reload the page. If that doesn’t help, both of you can play at ${this.server}` }; } if (m.t === 'full') this.hello.code = m.code; if (m.t === 'err') this.done = true; this.onmsg(m); };
     ws.onclose = () => { if (this.done) return; if (++this.tries > 30) { this.done = true; this.onmsg({ t: 'err', why: 'The server did not answer. Try again in a moment.' }); return; } this.onstate(this.tries > 1 ? 'Waking the server. This can take a minute on a free host.' : 'Connection lost. Reconnecting'); setTimeout(() => this.open(), Math.min(4000, 700 * this.tries)); };
   }
   send(m: ClientMsg) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
