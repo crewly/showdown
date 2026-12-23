@@ -11,13 +11,17 @@ import { DEFAULT_LOADOUT, Match, validLoadout, type Seat } from '../shared/match
 import { MAP_IDS } from '../shared/maps.ts';
 
 const PORT = Number(process.env.PORT ?? 8080), MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 20), GRACE = 30_000;
-const page = readFileSync(fileURLToPath(new URL('./showdown.html', import.meta.url)), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="showdown-server" content="1">');
+const page = readFileSync(fileURLToPath(new URL('./showdown.html', import.meta.url)), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="showdown-server" content="same">');
 const zipped = gzipSync(page);
 
 interface Room { code: string; match: Match; people: { token: string; seat: Seat; ws: WebSocket | null; gone: number }[]; idle: number }
 const rooms = new Map<string, Room>();
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => { let c: string; do c = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (rooms.has(c)); return c; };
+
+// Pages from this server may connect, and so may any listed in ALLOWED_ORIGINS, such as https://name.github.io
+const ALLOWED = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+const okOrigin = (o: string | undefined, host: string) => { if (!o) return false; if (ALLOWED.includes(o)) return true; try { return new URL(o).host === host; } catch { return false; } };
 
 const http = createServer((q, a) => {
   const path = (q.url ?? '/').split('?')[0];
@@ -26,7 +30,7 @@ const http = createServer((q, a) => {
   const gz = /gzip/.test(String(q.headers['accept-encoding']));
   a.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...(gz ? { 'content-encoding': 'gzip' } : {}) }).end(gz ? zipped : page);
 });
-const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 16 * 1024 });
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 16 * 1024, verifyClient: ({ origin, req }: { origin: string; req: { headers: Record<string, unknown> } }) => okOrigin(origin, String(req.headers.host)) });
 
 wss.on('connection', (ws) => {
   let room: Room | null = null, me: Room['people'][number] | null = null, count = 0, since = Date.now();
@@ -45,7 +49,7 @@ wss.on('connection', (ws) => {
     if (code) {
       room = rooms.get(code) ?? null;
       const known = room?.people.find((p) => p.token === m.token);
-      if (room && known) { known.ws?.close(); known.ws = ws; known.gone = 0; known.seat.online = true; me = known; room.match.sendFull(me.seat); return; }
+      if (room && known) { known.ws?.close(); known.ws = ws; known.gone = 0; known.seat.online = true; me = known; room.match.sendFull(me.seat); room.match.seatsChanged(); return; }
       if (!room) return fail('No match has that code. It may have ended, or the server restarted.');
       if (room.people.length >= 2) return fail('That match is full.');
     } else {
@@ -60,7 +64,7 @@ wss.on('connection', (ws) => {
     for (const q of room.people) room.match.sendFull(q.seat);
     if (room.people.length === 2) room.match.begin();
   });
-  ws.on('close', () => { clearTimeout(timer); if (me && me.ws === ws) { me.ws = null; me.gone = Date.now(); me.seat.online = false; } });
+  ws.on('close', () => { clearTimeout(timer); if (me && me.ws === ws) { me.ws = null; me.gone = Date.now(); me.seat.online = false; room?.match.seatsChanged(); } });
   ws.on('error', () => ws.close());
 });
 
