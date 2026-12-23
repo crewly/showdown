@@ -35,7 +35,8 @@ assert.ok(WEAPONS.shotgun.damage * (4 * WEAPONS.shotgun.head + 5) < 100, 'four p
 for (const id of ['carbine', 'longrifle', 'ricochet', 'revolver', 'shotgun'] as const) assert.ok(Math.round(WEAPONS[id].damage * WEAPONS[id].pellets * WEAPONS[id].head) >= 100, `${WEAPONS[id].name}: a headshot kills`);
 for (const w of all('carbine')) assert.ok(w.moveSpread >= 4, 'the Lancer must stop to shoot');
 for (const w of all('carbine')) if (w.quiet) assert.ok(w.damage * w.head < 100, 'a silent Lancer must not kill with one headshot');
-for (const w of all('smg')) if (w.quiet) assert.equal(Math.ceil(100 / w.damage), 5, 'a silent Ratchet must still kill in five body hits up close');
+for (const id of ['smg', 'carbine'] as const) for (const w of all(id)) if (w.quiet) assert.equal(Math.ceil(100 / w.damage), 5, `a silent ${w.name} must still kill in five body hits up close`);
+for (const w of all('ricochet')) assert.ok(100 - DISC.maxDamage >= 10 && 100 - w.damage > WEAPONS.pistol.damage, 'a direct disc and one Sidestep round must not kill together');
 
 // Nothing a client sends gets past the check
 const L = (fit: unknown) => validLoadout({ ...DEFAULT_LOADOUT, fit });

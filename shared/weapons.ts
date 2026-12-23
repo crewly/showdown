@@ -76,7 +76,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   ricochet: {
     id: 'ricochet', name: 'Bank Shot', kind: 'Break-open launcher', slot: 0, blurb: 'One round at a time, and it bounces around corners. Two hits kill, or one to the head.',
-    damage: 85, head: 1.4, leg: 1, pellets: 1, interval: 0.3, auto: false, mag: 1, reserve: 16, reload: 1.05, draw: 0.5, speed: 0.92,
+    damage: 75, head: 1.4, leg: 1, pellets: 1, interval: 0.3, auto: false, mag: 1, reserve: 16, reload: 1.05, draw: 0.5, speed: 0.92,
     spread: 0.15, moveSpread: 0.3, airSpread: 0.6, duckMul: 1, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(1.6, 0.2), recoilJitter: 0.2, recoilReturn: 7, near: 4000, far: 5000, farMul: 1, pen: 0, objMul: 1, range: 4000,
   },
@@ -90,11 +90,11 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 /** How each gun handles when aiming down sights is the main way to shoot. Every gun keeps its job:
  *  the Ratchet stays good on the move, the Lancer rewards stopping, the Doorman works from the hip. Heavy guns come up slower. */
 const AIMED: Partial<Record<WeaponId, Partial<WeaponDef>>> = {
-  carbine: { damage: 20, head: 5.1, interval: 0.115, spread: 2.3, zoom: 1.25, scopedSpread: 0.12, aimMove: 3, scopeIn: 0.28, scopeSpeed: 0.55, sprintOut: 0.22, holdScope: true, blurb: 'Stop, aim, win. Learn the spray and it pays you back.' },
-  smg: { interval: 0.085, spread: 1.35, zoom: 1.15, scopedSpread: 0.65, aimMove: 0.7, scopeIn: 0.17, scopeSpeed: 0.8, sprintOut: 0.14, holdScope: true, blurb: 'Quick to aim, and good on the move. Fades past mid range.' },
+  carbine: { damage: 21, head: 4.8, interval: 0.13, spread: 2.3, zoom: 1.25, scopedSpread: 0.12, aimMove: 3, scopeIn: 0.28, scopeSpeed: 0.55, sprintOut: 0.22, holdScope: true, blurb: 'Stop, aim, win. Learn the spray and it pays you back.' },
+  smg: { interval: 0.092, spread: 1.35, zoom: 1.15, scopedSpread: 0.65, aimMove: 0.7, scopeIn: 0.17, scopeSpeed: 0.8, sprintOut: 0.14, holdScope: true, blurb: 'Quick to aim, and good on the move. Fades past mid range.' },
   shotgun: { interval: 0.45, near: 300, spread: 1.9, zoom: 1.1, scopedSpread: 1.5, aimMove: 0.3, scopeIn: 0.15, scopeSpeed: 0.7, sprintOut: 0.17, holdScope: true, blurb: 'Two quick blasts own a doorway, even from the hip. Loads shell by shell, so you can stop early.' },
-  longrifle: { interval: 0.6, reload: 0.4, draw: 0.45, speed: 0.94, spread: 9, aimMove: 0.9, scopeIn: 0.16, scopeSpeed: 0.55, sprintOut: 0.3 },
-  ricochet: { reload: 0.42, speed: 0.95, spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.22, scopeSpeed: 0.65, sprintOut: 0.2, holdScope: true },
+  longrifle: { interval: 0.5, reload: 0.4, draw: 0.45, speed: 0.98, spread: 9, aimMove: 0.9, scopeIn: 0.13, scopeSpeed: 0.55, sprintOut: 0.3 },
+  ricochet: { reload: 0.35, speed: 0.98, spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.16, scopeSpeed: 0.8, sprintOut: 0.2, holdScope: true },
   revolver: { spread: 1.7, zoom: 1.2, scopedSpread: 0.1, aimMove: 1.8, scopeIn: 0.19, scopeSpeed: 0.7, sprintOut: 0.15, holdScope: true },
   pistol: { spread: 0.9, zoom: 1.15, scopedSpread: 0.28, aimMove: 0.5, scopeIn: 0.13, scopeSpeed: 0.85, sprintOut: 0.1, holdScope: true },
   autopistol: { spread: 1.3, zoom: 1.1, scopedSpread: 0.8, aimMove: 0.6, scopeIn: 0.13, scopeSpeed: 0.82, sprintOut: 0.1, holdScope: true },
@@ -108,7 +108,7 @@ setAiming(MOVE.aiming > 0);
 export const PRIMARIES: WeaponId[] = ['carbine', 'smg', 'shotgun', 'longrifle', 'ricochet'];
 export const SIDEARMS: WeaponId[] = ['revolver', 'pistol', 'autopistol'];
 
-export const DISC = { speed: 1150, bounces: 5, perBounce: 5, maxDamage: 95, life: 2.4, radius: 9 };
+export const DISC = { speed: 1600, bounces: 5, perBounce: 5, maxDamage: 90, life: 2.4, radius: 9 };
 
 /** Current half-angle of the shot cone, in radians. */
 export function spreadOf(w: WeaponDef, speed: number, onGround: boolean, duck: number, bloom: number, scope: number): number {

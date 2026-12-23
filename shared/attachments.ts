@@ -29,7 +29,7 @@ export const BARRELS: Record<BarrelId, Part> = {
   comp: { name: 'Compensator', text: 'Tames a long spray. The first shot is less exact.', apply: (w) => { kick(w, 0.75, 0.88); w.bloom *= 0.85; exact(w, 1.25, 0.1); w.moveSpread *= 1.15; } },
   long: { name: 'Long barrel', text: 'Exact single shots from further away. Slow to carry.', apply: (w) => { exact(w, 0.65); reach(w, 1.25); w.draw *= 1.25; pace(w, -0.04); } },
   short: { name: 'Short barrel', text: 'Quick in the hand and on the move. Fades sooner and kicks more.', apply: (w) => { w.draw *= 0.75; if (w.sprintOut) w.sprintOut *= 0.8; pace(w, 0.03); w.moveSpread *= 0.8; reach(w, 0.75); exact(w, 1.25, 0.1); kick(w, 1.12, 1.12); } },
-  quiet: { name: 'Suppressor', text: 'No flash, no tracer, hard to place by ear. Every hit does less.', apply: (w) => { w.noise = 650; w.quiet = true; w.damage *= w.id === 'smg' ? 0.96 : 0.93; reach(w, 0.9); w.draw *= 1.1; } },
+  quiet: { name: 'Suppressor', text: 'No flash, no tracer, hard to place by ear. Every hit does less.', apply: (w) => { w.noise = 650; w.quiet = true; w.damage *= w.id === 'smg' || w.id === 'carbine' ? 0.96 : 0.93; reach(w, 0.9); w.draw *= 1.1; } },
   choke: { name: 'Tight choke', text: 'A narrower pattern. Less forgiving up close, and slower to pump.', apply: (w) => { exact(w, 0.74); w.interval *= 1.12; w.draw *= 1.12; } },
   sawn: { name: 'Sawn-off', text: 'Fast and wide. Useless past the doorway.', apply: (w) => { w.draw *= 0.7; pace(w, 0.04); exact(w, 1.3); reach(w, 0.8); kick(w, 1.2, 1.2); } },
   brake: { name: 'Muzzle brake', text: 'Stay on the scope between shots. The shots come slower.', apply: (w) => { w.holdScope = true; kick(w, 0.6, 0.6); w.interval *= 1.14; } },
