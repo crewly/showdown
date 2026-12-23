@@ -152,17 +152,17 @@ export class Match {
   private clearAll() { for (const id of [...this.objects.keys()]) this.removeObject(id, false); }
 
   // ---------- rounds ----------
-  private equip(s: Seat) {
+  protected equip(s: Seat) {
     const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
     p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck;
     s.ps = p;
   }
-  private spawn(s: Seat) {
+  protected spawn(s: Seat) {
     const a = this.map.spawns[s.id];
     s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
     s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
-  private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
+  protected setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
   private startBuild(loser: number) {
     this.round++; this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0; this.world.gateOn = true;
     for (const o of [...this.objects.values()]) if (o.until) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
@@ -178,7 +178,7 @@ export class Match {
     for (const s of this.seats) this.spawn(s);
     this.setPhase('count', RULES.liveCountdown);
   }
-  private endRound(win: number, why: string) {
+  protected endRound(win: number, why: string) {
     if (this.phase !== 'live') return;
     if (win >= 0) this.seats[win].score++;
     this.history.push({ win, why, time: RULES.roundTime - this.left + this.over });
@@ -334,7 +334,7 @@ export class Match {
   }
 
   // ---------- gadgets and abilities ----------
-  private spawnEnt(e: Partial<Ent> & { k: EntKind; o: number; x: number; y: number; z: number; t: number }): Ent {
+  protected spawnEnt(e: Partial<Ent> & { k: EntKind; o: number; x: number; y: number; z: number; t: number }): Ent {
     const full: Ent = { id: this.nextId++, vx: 0, vy: 0, vz: 0, yaw: 0, st: 0, clock: 0, ...e };
     this.ents.push(full); return full;
   }
@@ -394,7 +394,7 @@ export class Match {
     this.addObject(r.obj); this.fx('plant', s.id, r.obj.x, r.obj.y, r.obj.z);
     return true;
   }
-  private double(s: Seat, k: 'decoy' | 'double', life: number) {
+  protected double(s: Seat, k: 'decoy' | 'double', life: number) {
     const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
     Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });

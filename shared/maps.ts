@@ -11,7 +11,7 @@ export interface MapDef {
 }
 
 /** Maps are drawn for the left half only and copied by a half turn, so both sides are identical. */
-class Draft {
+export class Draft {
   brushes: Brush[] = []; protect: Rect[] = []; critical: { x: number; y: number; z: number }[] = [];
   both = true;
   box(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, mat: Mat = 'plaster', color?: number) {
