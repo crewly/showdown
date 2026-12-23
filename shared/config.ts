@@ -1,0 +1,46 @@
+// Every number that shapes how the game feels lives here. MOVE can be edited live from the tuning panel.
+export const TICK = 64;
+export const DT = 1 / TICK;
+
+// Distances are in Source units (1 unit is about 1 inch; a player is 72 tall).
+export const HULL = { half: 16, stand: 72, duck: 54, eyeStand: 64, eyeDuck: 46, step: 18 };
+
+export const MOVE = {
+  maxSpeed: 250, // ground speed with the blade out; weapons scale it
+  accelerate: 7, // ground acceleration
+  friction: 5.6,
+  stopSpeed: 90, // friction treats slower movement as at least this fast, which gives crisp stops
+  airAccelerate: 40,
+  airWishCap: 30, // the Source rule that makes air-strafing work: only 30 u/s may be added along the wish direction
+  gravity: 800,
+  jumpSpeed: 302, // about 57 units high
+  sprintMul: 1.2,
+  duckMul: 0.4,
+  slideMinSpeed: 235,
+  slideBoost: 365,
+  slideTime: 0.62,
+  slideFriction: 0.7,
+  slideCooldown: 1.3,
+  bhopMaxSpeed: 400, // speed kept through a landing jump is limited to this
+  autoBhop: 1, // 1: holding jump hops again on landing. 0: needs a fresh press
+  dashSpeed: 640,
+  dashTime: 0.17,
+};
+export type MoveConfig = typeof MOVE;
+
+export const RULES = {
+  buildTime: 30,
+  liveCountdown: 3,
+  roundTime: 100,
+  zoneOpensAt: 50, // seconds left when the capture zone switches on
+  zoneHold: 5,
+  zoneRadius: 96,
+  roundEndTime: 4.5,
+  overtimeDrain: 6, // hp per second outside the zone after time runs out
+  budget: 600,
+  loserBonus: 150,
+  maxObjects: 9, // per player, across rounds
+  reach: 300,
+  playerClearance: 14, // free space kept around a player's hull when something is placed
+  maxRewind: 0.25, // seconds of lag compensation
+};
