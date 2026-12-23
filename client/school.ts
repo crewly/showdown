@@ -94,7 +94,7 @@ export class School {
   /** Replaces the pause menu while a lesson runs. */
   pause() {
     const { d } = this, g = d.game(); if (!g) return; g.paused = true; const c = d.open(true); h('h2', '', this.lesson!.name, c); const b = (t: string, f: () => void, a = 'alt') => (h('button', `go ${a}`, t, c).onclick = f);
-    b('Resume', () => d.resume(), ''); if (this.free) { b('Set up the range', () => this.setup()); b('Loadout', () => d.loadout()); } else { b('Skip this step', () => { this.skip(); if (!this.ended) d.resume(); }); b('Start again', () => this.play(this.lesson!.id)); }
+    b('Resume', () => d.resume(), ''); c.lastElementChild!.id = 'back'; if (this.free) { b('Set up the range', () => this.setup()); b('Loadout', () => d.loadout()); } else { b('Skip this step', () => { this.skip(); if (!this.ended) d.resume(); }); b('Start again', () => this.play(this.lesson!.id)); }
     b('All lessons', () => this.open()); b('Settings', () => d.settings()); b('Main menu', () => d.leave());
   }
   /** The range: who you are, and what stands in front of you. */

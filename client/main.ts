@@ -56,10 +56,10 @@ let back: { stage: Stage; body: Body; char: string; map: string } | null = null,
 function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) { podium.arena(null); back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; podium.arena(back.stage.scene); } back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary, fitOf(s.load.primary), s.load.skins); back!.char = s.char; back!.stage.scene.add(back!.body.root); podium.fighter(back!.body.root, CHARACTERS[s.char].name, CHARACTERS[s.char].color); }
 
 // ---------- skins and crates ----------
-const inv: Inventory = new BrowserInventory(); let boxes = 0, locker = false;
+const inv: Inventory = new BrowserInventory(); let boxes = 0, locker = false, lockerBack = () => {};
 /** Skins travel with the loadout, so the referee passes them on to the rival. */
 function wearing(c: Collection) { s.load = { ...s.load, skins: c.worn }; boxes = crates(c); }
-function collection(openNow = false) { if (locker) return; locker = true; void openLocker({ ui, inv, snd, shooter: s.load.side, onChange: wearing, onClose: () => { locker = false; last = performance.now(); if (back) back.char = ''; draw(); } }, openNow); }
+function collection(openNow = false) { if (locker) return; locker = true; void openLocker({ ui, inv, snd, shooter: s.load.side, onChange: wearing, onBack: (f) => { lockerBack = f; }, onClose: () => { locker = false; last = performance.now(); if (back) back.char = ''; draw(); } }, openNow); }
 
 // ---------- menu ----------
 const menu = h('div', 'menu', '', ui), css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -145,7 +145,7 @@ function help() {
   sec('Fighting', touch ? 'Tap Aim to look down the sights. Dragging from the Fire button also turns the view.' : `Left mouse fires, right mouse aims down the sights, ${keyName(k.reload)} reloads. 1, 2 and 3 switch weapons.`, 'Aim for anything past a few steps: shots from the hip spread wide, and moving makes it worse. The Ratchet and the sidearms suffer least.', 'Heavy rounds go through crates and thin metal. Everything placed can be destroyed.', touch ? 'Hold a gadget to preview it, let go to use it.' : `${keyName(k.g1)} and ${keyName(k.g2)} use gadgets, ${keyName(k.ability)} your ability. Hold to preview, let go to use.`, `Your ultimate${touch ? '' : ` (${keyName(k.ult)})`} is ready after ${RULES.ultRounds} rounds, win or lose. Your rival hears it coming just before it starts.`);
 }
 const school = new School({ ui, s, input, snd, hud, save: () => saveSettings(s), begin, leave, resume, open, close, head, loadout, settings, game: () => game });
-function pause() { if (!game) return; if (school.on) { school.pause(); return; } game.paused = game.link.local; const c = open(true); h('h2', '', game.link.local ? 'Paused' : 'Menu', c); const b = (t: string, f: () => void, a = '') => (h('button', `go ${a}`, t, c).onclick = f); b('Resume', resume); b(['build', 'count'].includes(game.phase) ? 'Loadout' : 'Loadout for next round', loadout, 'alt'); b('Crosshair', crosshair, 'alt'); b('Settings', settings, 'alt'); b('How to play', help, 'alt'); if (game.link.local) b('Tune movement', tune, 'alt'); b('Leave match', leave, 'alt'); }
+function pause() { if (!game) return; if (school.on) { school.pause(); return; } game.paused = game.link.local; const c = open(true); h('h2', '', game.link.local ? 'Paused' : 'Menu', c); const b = (t: string, f: () => void, a = '') => (h('button', `go ${a}`, t, c).onclick = f); b('Resume', resume); c.lastElementChild!.id = 'back'; b(['build', 'count'].includes(game.phase) ? 'Loadout' : 'Loadout for next round', loadout, 'alt'); b('Crosshair', crosshair, 'alt'); b('Settings', settings, 'alt'); b('How to play', help, 'alt'); if (game.link.local) b('Tune movement', tune, 'alt'); b('Leave match', leave, 'alt'); }
 /** Live movement tuning for bot matches. */
 function tune() {
   const c = open(); head(c, 'Tune movement', () => pause()); h('p', '', 'Changes apply at once in this bot match. Copy the values to keep them.', c); const g = h('div', 'setgrid', '', c);
@@ -159,15 +159,17 @@ function results(g: Game) {
     const L = h('div', 'left', '', c), R = h('div', 'right', '', c); h('h2', '', won ? 'You win' : 'You lose', L); h('b', '', `${a.score} – ${b?.score ?? 0}`, L); h('p', '', `${a.name} against ${b?.name ?? 'Rival'}`, L);
     if (g.link.local) { const m = (g.link as LocalLink).match, st = m.seats.map((q) => q.stats), T2 = h('table', 'res', '', R); const row = (...x: string[]) => { const tr = h('tr', '', '', T2); x.forEach((v, i) => h(i && T2.childElementCount > 1 ? 'td' : i ? 'th' : 'td', '', v, tr)); }; row('', 'You', 'Rival'); row('Damage', ...st.map((q) => String(q.damage))); row('Accuracy', ...st.map((q) => `${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}%`)); row('Headshots', ...st.map((q) => String(q.heads))); }
     const spot = h('div', '', '', R); void earned.then((r) => { if (spot.isConnected) rewardCard(spot, r, boxes, snd, () => { leave(); collection(true); }); });
-    const acts = h('div', 'acts2', '', R), again = h('button', 'go', 'Rematch', acts); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; school.results(acts); h('button', 'go alt', 'Main menu', acts).onclick = leave;
+    const acts = h('div', 'acts2', '', R), again = h('button', 'go', 'Rematch', acts); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; const m = h('button', 'go alt', 'Main menu', acts); m.id = 'back'; m.onclick = leave; school.results(acts);
   }, 900);
 }
 
 // ---------- match flow ----------
 function begin(link: Link) { snd.start(); menu.classList.add('hide'); close(); shown = false; if (touch) (async () => { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); await (screen.orientation as any)?.lock?.('landscape'); })().catch(() => { /* not offered here */ }); game = new Game(r, link, s, input, snd, hud, quality(), env); wait('Setting up the arena'); if (!touch) input.lock(); }
-function wait(t: string) { const c = open(true); h('h2', '', t, c); if (game && !game.link.local) h('button', 'go alt', 'Cancel', c).onclick = leave; }
-hud.onWait = wait; hud.onFail = (t) => { const c = open(true); h('h2', '', 'Match ended', c); h('p', '', t, c); h('button', 'go', 'Main menu', c).onclick = leave; };
-hud.onBegin = () => { const g = game!; if (g.seats.length < 2) { const c = open(true); h('h2', '', 'Waiting for your rival', c); h('p', '', 'Send this link, or read out the code.', c); const u = `${location.origin}${location.pathname}?join=${g.code}`; h('div', 'txt', u, c); h('div', 'code', g.code, c); const b = h('button', 'go', 'Copy link', c); b.onclick = () => navigator.clipboard?.writeText(u).then(() => { b.textContent = 'Copied'; }, () => {}); h('button', 'go alt', 'Cancel', c).onclick = leave; } else { shown = false; close(); input.active = true; if (!touch && !input.locked) input.lock(); } };
+function wait(t: string) { const c = open(true); h('h2', '', t, c); if (game && !game.link.local) exit('Cancel', c); }
+/** The button that leaves for the menu, on screens that offer nothing else. */
+function exit(t: string, c: HTMLElement, a = 'go alt') { const b = h('button', a, t, c); b.id = 'back'; b.onclick = leave; }
+hud.onWait = wait; hud.onFail = (t) => { const c = open(true); h('h2', '', 'Match ended', c); h('p', '', t, c); exit('Main menu', c, 'go'); };
+hud.onBegin = () => { const g = game!; if (g.seats.length < 2) { const c = open(true); h('h2', '', 'Waiting for your rival', c); h('p', '', 'Send this link, or read out the code.', c); const u = `${location.origin}${location.pathname}?join=${g.code}`; h('div', 'txt', u, c); h('div', 'code', g.code, c); const b = h('button', 'go', 'Copy link', c); b.onclick = () => navigator.clipboard?.writeText(u).then(() => { b.textContent = 'Copied'; }, () => {}); exit('Cancel', c); } else { shown = false; close(); input.active = true; if (!touch && !input.locked) input.lock(); } };
 hud.onBuild = () => { if (shown) { shown = false; resume(); } }; hud.onDone = (g) => results(g); hud.onPause = pause; hud.onLoad = () => { if (game?.phase === 'build') loadout(); };
 function leave() { school.reset(); game?.destroy(); game = null; hud.end(); input.active = false; input.unlock(); close(); menu.classList.remove('hide'); draw(); }
 input.onLockLost = () => { if (game && !sheet) pause(); };
@@ -178,7 +180,12 @@ input.onAction = (a) => {
   if (a.startsWith('item')) { const i = +a.slice(4) - 1; if (b && BUILD_KINDS[i]) g.choose(BUILD_KINDS[i]); return b; }
   if (a === 'turn') { if (b) g.turn(); return true; } if (a === 'reload') return b; if (a === 'load') { if (b || g.phase === 'over' || school.free) loadout(); return true; } if (a === 'ready') { if (b) g.link.send({ t: 'ready' }); return true; } return false;
 };
-addEventListener('keydown', (e) => { if (e.code === 'Escape' && game && !input.locked) { if (sheet) { if (sheet.querySelector('#done')) (sheet.querySelector('#done') as HTMLElement).click(); } else pause(); } });
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && !input.locked) { if (sheet) sheet.querySelector<HTMLElement>('#done')?.click(); else if (game) pause(); } });
+// A phone's back button closes what is open instead of leaving the page. That takes one spare history entry, put there by
+// a press, because browsers skip entries that a page adds by itself.
+const inside = () => locker || !!sheet || !!game, guard = () => { if (inside() && !history.state?.inside) history.pushState({ inside: true }, ''); };
+addEventListener('click', () => setTimeout(guard)); addEventListener('pointerup', guard);
+addEventListener('popstate', () => { if (locker) lockerBack(); else if (sheet) sheet.querySelector<HTMLElement>('#done,#back')?.click(); else if (game) pause(); guard(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && game?.link.local && !sheet) pause(); });
 
 // ---------- loop ----------
