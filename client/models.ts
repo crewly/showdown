@@ -206,11 +206,12 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
     muzzle: (o) => gun.muzzle.getWorldPosition(o),
     dispose() { root.removeFromParent(); for (const m of owned) m.dispose(); },
     update(dt, s) {
-      root.position.set(s.x, s.y, s.z); root.rotation.y = s.yaw;
+      root.position.set(s.x, s.y, s.z); root.rotation.set(0, s.yaw, 0); // all three, or the tilt from a death stays into the next round
       const sp = Math.hypot(s.vx, s.vz), sy = Math.sin(s.yaw), cy = Math.cos(s.yaw), f = (-s.vx * sy - s.vz * cy) / 250, r = (s.vx * cy - s.vz * sy) / 250;
       phase += sp * dt * 0.062; const run = s.ground && !s.slide ? Math.min(1, sp / 200) : 0; swing += (run - swing) * Math.min(1, dt * 14); lean += (r - lean) * Math.min(1, dt * 10); kick *= Math.exp(-dt * 14);
       const d = s.duck, hipY = 32 - 15 * d + Math.abs(Math.sin(phase)) * 1.6 * swing;
-      hips.position.y = hipY; torso.position.y = 2 - 1.5 * d; torso.scale.y = 1; head.position.y = 30 - 1.6 * d; torso.rotation.set(-0.16 * d - f * 0.1, 0, -lean * 0.12); head.rotation.x = s.pitch * 0.6;
+      hips.position.y = hipY; torso.position.y = 2 - 1.5 * d; torso.scale.y = 1; head.position.y = 30 - 1.6 * d; torso.rotation.set(-0.16 * d - f * 0.1, 0, -lean * 0.12); torso.position.x = head.position.y * Math.sin(torso.rotation.z) * 0.85; torso.position.z = -head.position.y * Math.sin(torso.rotation.x) * 0.85; // leans from the hips, so the head stays where shots count
+      head.rotation.x = s.pitch * 0.6;
       legs.forEach((l, i) => {
         const a = phase + i * Math.PI, sw = Math.sin(a) * swing, lift = Math.max(0, Math.cos(a)) * swing, dir = f >= -0.1 ? 1 : -1;
         let th = sw * 0.75 * Math.min(1, Math.abs(f) + 0.15) * dir + d * 1.25, sh = -lift * 0.95 - d * 2.05; const side = sw * 0.4 * r;
