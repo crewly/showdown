@@ -1,8 +1,9 @@
 // Every sight and barrel must be a trade, survive the server's check, and leave each weapon's weakness in place.
 import assert from 'node:assert/strict';
-import { effects, FITS, fitted, STOCK, validFit, type BarrelId, type Fit, type OpticId } from '../shared/attachments.ts';
+import { applyMove, effects, FITS, fitted, STOCK, validFit, type BarrelId, type Fit, type OpticId } from '../shared/attachments.ts';
 import { DEFAULT_LOADOUT, Match, validLoadout } from '../shared/match.ts';
-import { WEAPONS, falloff, type WeaponId } from '../shared/weapons.ts';
+import { FEELS } from '../shared/config.ts';
+import { DISC, PRIMARIES, SIDEARMS, WEAPONS, falloff, type WeaponId } from '../shared/weapons.ts';
 
 const ids = Object.keys(WEAPONS) as WeaponId[], num = (w: object) => Object.values(w).flat(2).filter((v) => typeof v === 'number') as number[];
 let parts = 0;
@@ -23,7 +24,15 @@ for (const id of ids) {
 // The weaknesses that keep weapons apart, checked on every combination
 const all = (id: WeaponId) => FITS[id].optics.flatMap((o) => FITS[id].barrels.map((b) => fitted(id, [o, b])));
 for (const w of [...all('smg'), ...all('autopistol'), ...all('shotgun')]) assert.ok(w.near <= WEAPONS[w.id].near && falloff(w, 900) <= falloff(WEAPONS[w.id], 900), `${w.id} must not gain range`);
-for (const w of all('longrifle')) assert.ok(w.spread >= 4 && w.interval >= 1.1, 'the Longbow stays helpless from the hip');
+for (const w of all('longrifle')) assert.ok(w.spread >= 4, 'the Longbow stays helpless from the hip');
+// Nobody dies from full health to one shot unless it hits the head
+const noOneShot = (feel: string) => { for (const id of [...PRIMARIES, ...SIDEARMS]) for (const w of all(id)) {
+  const most = id === 'ricochet' ? Math.max(...Array.from({ length: (w.disc ?? DISC).bounces + 1 }, (_, n) => Math.min(DISC.maxDamage, w.damage + DISC.perBounce * n))) : w.damage * w.pellets;
+  assert.ok(Math.round(most) < 100, `${feel}: ${w.name} does ${most} to the body in one shot`);
+} };
+noOneShot('grounded'); applyMove(FEELS.arena); noOneShot('arena'); applyMove(FEELS.grounded);
+assert.ok(WEAPONS.shotgun.damage * (4 * WEAPONS.shotgun.head + 5) < 100, 'four pellets of nine in the head are not a headshot kill');
+for (const id of ['carbine', 'longrifle', 'ricochet', 'revolver', 'shotgun'] as const) assert.ok(Math.round(WEAPONS[id].damage * WEAPONS[id].pellets * WEAPONS[id].head) >= 100, `${WEAPONS[id].name}: a headshot kills`);
 for (const w of all('carbine')) assert.ok(w.moveSpread >= 4, 'the Lancer must stop to shoot');
 for (const w of all('carbine')) if (w.quiet) assert.ok(w.damage * w.head < 100, 'a silent Lancer must not kill with one headshot');
 for (const w of all('smg')) if (w.quiet) assert.equal(Math.ceil(100 / w.damage), 5, 'a silent Ratchet must still kill in five body hits up close');

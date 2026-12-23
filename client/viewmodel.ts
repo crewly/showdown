@@ -96,8 +96,9 @@ export class ViewModel {
     } else {
       const c = this.shotAt; if (p.slide) p.slide.position.z = 1.8 * Math.max(0, 1 - Math.abs(c - 0.02) / 0.045); if (p.bolt && s.weapon !== 'longrifle') p.bolt.position.z = 0; if (p.port && !p.pump) p.port.position.z = 1.6 * Math.max(0, 1 - c / 0.05);
       if (p.barrel) { p.barrel.rotation.x = 0; p.lever.rotation.y = 0; p.round.visible = false; }
-      if (p.pump) { const k = span(c, 0.28, 0.4) - span(c, 0.46, 0.6); p.pump.position.z = k * 3.4; p.port.position.z = k * 2.4; oz = k * 4; rx += k * 0.08; rz += k * 0.1; }
-      if (s.weapon === 'longrifle') { const u = span(c, 0.4, 0.5) - span(c, 0.86, 0.96), k = span(c, 0.5, 0.62) - span(c, 0.72, 0.86); p.bolt.rotation.z = u * 1; p.bolt.position.z = k * 3; rz += u * 0.16; rx += u * 0.07; this.hands[0].position.set(g.hand[0] + u * 1.4, g.hand[1] + u * 2.6, g.hand[2] + k * 3 - u); }
+      // The pump and the bolt always finish before the next shot can be fired
+      if (p.pump) { const q = c * Math.max(1, 0.62 / w.interval), k = span(q, 0.28, 0.4) - span(q, 0.46, 0.6); p.pump.position.z = k * 3.4; p.port.position.z = k * 2.4; oz = k * 4; rx += k * 0.08; rz += k * 0.1; }
+      if (s.weapon === 'longrifle') { const q = c * Math.max(1, 1 / w.interval), u = span(q, 0.4, 0.5) - span(q, 0.86, 0.96), k = span(q, 0.5, 0.62) - span(q, 0.72, 0.86); p.bolt.rotation.z = u * 1; p.bolt.position.z = k * 3; rz += u * 0.16; rx += u * 0.07; this.hands[0].position.set(g.hand[0] + u * 1.4, g.hand[1] + u * 2.6, g.hand[2] + k * 3 - u); }
       if (p.hammer) p.hammer.rotation.x = c < 0.05 ? -0.1 : 0.75 * span(c, 0.22, 0.34);
     }
     if (p.spin) { this.spinV *= Math.exp(-dt * 9); p.spin.rotation.z += this.spinV * dt; }
