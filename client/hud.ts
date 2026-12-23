@@ -6,7 +6,7 @@ import { GADGETS } from '../shared/gadgets.ts';
 import { clamp, wrap } from '../shared/math.ts';
 import { BUILD_KINDS, OBJECTS } from '../shared/objects.ts';
 import { currentSpread, weaponOf } from '../shared/player.ts';
-import type { Ev, Rival } from '../shared/protocol.ts';
+import type { Ev } from '../shared/protocol.ts';
 import { spreadOf, WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { drawCross, drawDot } from './crosshair.ts';
 import { icon, type IconId } from './icons.ts';
@@ -25,7 +25,7 @@ export class Hud {
   private e: Record<string, HTMLElement> = {}; private nums: { el: HTMLElement; p: T.Vector3; t: number }[] = []; private arcs: { el: HTMLElement; a: number; t: number }[] = []; private hm = 0; private toastT = 0; private bannerT = 0; private vigT = 0; private cg: CanvasRenderingContext2D; private xk = ''; private xgap = 0; private items: HTMLElement[] = []; private slots: HTMLElement[] = []; private tb: Record<string, HTMLElement> = {}; private touch: HTMLElement; private knob: HTMLElement; private lastWeapon = 1; private wasSlot = -1; private gunT = 0; private had = -1;
   constructor(ui: HTMLElement, private s: Settings, private input: Input) {
     const r = this.root, E = this.e; ui.append(r); E.fog = h('div', 'fog', '', r); E.vig = h('div', 'vig', '', r); E.scope = h('div', 'scope hide', '', r);
-    const top = h('div', 'top', '', r), a = h('div', 'team', '', top), c = (E.clock = h('div', 'clock', '', top)), b = h('div', 'team foe', '', top); E.an = h('span', '', '', a); E.ar = h('i', '', '', a); E.as = h('b', '', '0', a); E.ct = h('b', '', '', c); E.cl = h('span', '', '', c); E.bn = h('span', '', '', b); E.br = h('i', '', '', b); E.bs = h('b', '', '0', b);
+    const top = h('div', 'top', '', r), a = h('div', 'team', '', top), c = (E.clock = h('div', 'clock', '', top)), b = h('div', 'team foe', '', top); E.an = h('span', '', '', a); E.ar = h('i', '', '', a); E.as = h('b', '', '0', a); E.ct = h('b', '', '', c); E.cl = h('span', '', '', c); E.bn = h('span', '', '', b); E.br = h('i', '', '', b); E.bs = h('b', '', '0', b); E.ap = h('em', '', '', a); E.bp = h('em', '', '', b); E.feed = h('div', 'feed', '', r); E.watch = h('div', 'watch hide', '', r); E.wb = h('b', '', '', E.watch); E.wt = h('span', '', '', E.watch);
     E.zb = h('div', 'zonebar hide', '', r); E.za = h('i', 'a', '', E.zb); E.zc = h('i', 'b', '', E.zb);
     E.vital = h('div', 'vital', '', r); E.hp = h('b', '', '100', E.vital); E.spd = h('div', 'spd', '', E.vital);
     E.ammo = h('div', 'ammo', '', r); E.wn = h('span', '', '', E.ammo); E.am = h('b', '', '', E.ammo); E.rs = h('em', '', '', E.ammo);
@@ -56,11 +56,16 @@ export class Hud {
     const p = h('div', 'tb', '', this.touch); p.append(icon('menu')); p.setAttribute('aria-label', 'Menu'); p.style.cssText = 'width:46px;height:46px;top:6px;left:calc(10px + env(safe-area-inset-left))'; this.tap(p, () => this.onPause());
   }
   private tap(e: HTMLElement, f: () => void) { e.addEventListener('touchstart', (ev) => { ev.preventDefault(); ev.stopPropagation(); e.classList.add('on'); f(); }, { passive: false }); e.addEventListener('touchend', () => e.classList.remove('on')); }
-  begin(g: Game) { this.g = g; this.root.classList.remove('hide'); this.e.banner.classList.add('hide'); BUILD_KINDS.forEach((k, i) => { (this.items[i].firstChild as HTMLImageElement).src = g.pictures.get(k) ?? ''; }); this.seats(g); this.item(g); this.onBegin(); }
+  begin(g: Game) { this.g = g; this.root.classList.remove('hide'); this.root.classList.toggle('teams', g.teams); this.root.classList.remove('watching'); this.e.feed.replaceChildren(); this.news = []; this.e.banner.classList.add('hide'); BUILD_KINDS.forEach((k, i) => { (this.items[i].firstChild as HTMLImageElement).src = g.pictures.get(k) ?? ''; }); this.seats(g); this.item(g); this.onBegin(); }
   end() { this.root.classList.add('hide'); this.g = null; for (const n of this.nums) n.el.remove(); this.nums = []; }
   wait(s: string) { this.onWait(s); } fail(s: string) { this.onFail(s); }
   seats(g: Game) {
-    const a = g.seats[g.you], b = g.seats[1 - g.you], E = this.e; if (!a) return; set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : b?.touch ? 'Touch' : ''); this.item(g);
+    const a = g.seats[g.you], b = g.seats.find((s) => s.team !== a?.team), E = this.e; if (!a) return;
+    if (g.teams) { // whole teams instead of names, with one bar for each player who is standing
+      const ready = (t: number) => { const q = g.seats.filter((s) => s.team === t); return g.phase === 'build' ? `${q.filter((s) => s.ready).length}/${q.length} ready` : ''; };
+      set(E.an, 'Your team'); set(E.bn, 'Rivals'); set(E.as, String(a.score)); set(E.bs, String(b?.score ?? 0)); set(E.ar, ready(a.team)); set(E.br, ready(1 - a.team)); this.item(g); if (g.phase === 'done') this.onDone(g); return;
+    }
+    set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : b?.touch ? 'Touch' : ''); this.item(g);
     if (g.phase === 'done') this.onDone(g);
   }
   item(g: Game) { set(this.e.bSnap, this.s.snap ? 'Snap on' : 'Snap off'); this.e.bSnap.classList.toggle('off', !this.s.snap); this.e.bSnap.setAttribute('aria-pressed', String(this.s.snap)); this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', !!g.cannot(k)); }); }
@@ -75,21 +80,34 @@ export class Hud {
   /** A round banner is on screen, so tips wait. */
   get busy() { return this.bannerT > 0; }
   banner(t: string, sub: string, time: number, tone = '') { this.e.banner.classList.remove('hide', 'fade', 'won', 'lost'); if (tone) this.e.banner.classList.add(tone); void this.e.banner.offsetWidth; this.e.banner.classList.add('fade'); set(this.e.bt, t); set(this.e.bx, sub); this.e.bx.classList.toggle('hide', !sub); this.bannerT = time; }
-  roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.you ? 'Round won' : 'Round lost', why, 4, win < 0 ? '' : win === g.you ? 'won' : 'lost'); }
+  roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.side ? 'Round won' : 'Round lost', why, 4, win < 0 ? '' : win === g.side ? 'won' : 'lost'); }
   toast(t: string) { set(this.e.toast, t); this.e.toast.style.opacity = '1'; this.toastT = 1.6; }
-  death(e: Extract<Ev, { k: 'die' }>, g: Game) { const w = WEAPONS[e.w as WeaponId]?.name ?? CAUSE[e.w] ?? ''; if (e.by !== e.p) this.toast(e.p === g.you ? `Down to ${w}${e.head ? ', headshot' : ''}` : `${g.seats[e.p].name} down. ${w}${e.head ? ', headshot' : ''}`); }
+  private news: { el: HTMLElement; t: number }[] = [];
+  /** Team matches: who put whom down, for a few seconds. */
+  private report(e: Extract<Ev, { k: 'die' }>, g: Game, w: string) {
+    const l = h('div', e.p === g.you || e.by === g.you ? 'me' : '', '', this.e.feed), who = (i: number) => h('b', g.mate(i) ? 'us' : 'them', i === g.you ? 'You' : g.seats[i]?.name.replace(' (bot)', '') ?? '', l);
+    if (e.by >= 0 && e.by !== e.p) who(e.by); h('span', '', `${w}${e.head ? ' · head' : ''}`, l); who(e.p); this.news.push({ el: l, t: 5 }); if (this.news.length > 4) this.news.shift()!.el.remove();
+  }
+  death(e: Extract<Ev, { k: 'die' }>, g: Game) { const w = WEAPONS[e.w as WeaponId]?.name ?? CAUSE[e.w] ?? ''; if (g.teams) { this.report(e, g, w); if (e.p !== g.you) return; } if (e.by !== e.p) this.toast(e.p === g.you ? `Down to ${w}${e.head ? ', headshot' : ''}` : `${g.seats[e.p].name} down. ${w}${e.head ? ', headshot' : ''}`); }
   hit(e: Extract<Ev, { k: 'hit' }>, _c: T.Camera) {
     this.hm = e.kill ? 0.34 : 0.2; this.e.hitm.className = `hitm${e.kill ? ' kill' : e.head ? ' head' : ''}`; if (e.decoy) { this.toast('That was a double'); return; }
     const last = this.nums[this.nums.length - 1]; if (last && last.t < 0.22 && !e.head) { last.el.textContent = String(+last.el.textContent! + e.amt); last.p.set(e.x, e.y + 12, e.z); last.t = 0; return; }
     const el = h('div', `num${e.head ? ' head' : ''}`, String(e.amt), this.root); this.nums.push({ el, p: new T.Vector3(e.x, e.y + 12, e.z), t: 0 });
   }
   hurt(amt: number, dir: number, _g: Game) { const el = h('div', 'arc', '', this.root); h('i', '', '', el); this.arcs.push({ el, a: dir, t: 0 }); this.vigT = Math.min(1, this.vigT + amt / 45); }
-  frame(g: Game, dt: number, op: Rival | null, hgt: number) {
-    const E = this.e, p = g.me, w = weaponOf(p), W = innerWidth, H = innerHeight; void op; void hgt; const t = this.input.touch; this.root.classList.toggle('t', t); // Only what matters now: names and keys before the fight, the weapon's name after a switch, the clock's note when it has news
+  /** Bars for the players still standing, and who is being watched. */
+  private crowd(g: Game, dt: number) {
+    const E = this.e, up = g.snap?.up ?? 0, n = [0, 0], all = [0, 0]; g.seats.forEach((s, i) => { const k = s.team === g.side ? 0 : 1; all[k]++; if (up & (1 << i)) n[k]++; });
+    const key = `${n}|${all}`; if (E.ap.dataset.k !== key) { E.ap.dataset.k = key; [E.ap, E.bp].forEach((e, k) => { e.replaceChildren(); for (let i = 0; i < all[k]; i++) h('u', i < n[k] ? 'on' : '', '', e); e.setAttribute('aria-label', `${n[k]} of ${all[k]} standing`); }); }
+    this.news = this.news.filter((q) => { q.t -= dt; if (q.t <= 0) q.el.remove(); else if (q.t < 0.5) q.el.style.opacity = String(q.t * 2); return q.t > 0; });
+    const w = g.watching, show = w >= 0 && (g.phase === 'live' || g.phase === 'over'); E.watch.classList.toggle('hide', !show); this.root.classList.toggle('watching', show); if (show) { set(E.wb, g.seats[w]?.name ?? ''); set(E.wt, n[0] > 1 ? `${this.input.touch ? 'Tap Fire' : 'Click'} for the next teammate` : ''); }
+  }
+  frame(g: Game, dt: number) {
+    const E = this.e, p = g.me, w = weaponOf(p), W = innerWidth, H = innerHeight; if (g.teams) this.crowd(g, dt); const t = this.input.touch; this.root.classList.toggle('t', t); // Only what matters now: names and keys before the fight, the weapon's name after a switch, the clock's note when it has news
     const live = g.phase === 'live', intro = g.phase === 'count' || (live && g.left > RULES.roundTime - 3); this.root.classList.toggle('names', intro); this.root.classList.toggle('live', live); this.root.classList.toggle('news', !live || ot0(g) || !!g.snap?.zo);
     if (p.slot !== this.wasSlot) { this.wasSlot = p.slot; this.gunT = 1.6; } this.gunT -= dt; E.ammo.classList.toggle('named', intro || this.gunT > 0 || p.reloadT > 0); E.spd.classList.toggle('hide', !this.s.fps); this.touch.classList.toggle('hide', !t);
     const left = Math.max(0, g.left), ot = g.phase === 'live' && g.left <= 0; set(E.ct, g.phase === 'live' || g.phase === 'build' ? (ot ? '0:00' : `${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`) : g.phase === 'count' ? String(Math.ceil(left)) : `R${g.round}`); set(E.cl, g.phase === 'build' ? 'Build' : ot ? 'Sudden death' : g.snap?.zo ? 'Zone open' : g.phase === 'live' || g.phase === 'count' ? this.when(g) : 'Round'); E.clock.classList.toggle('hot', g.phase === 'live' && left < 15);
-    E.zb.classList.toggle('hide', !(g.snap?.zo && g.phase === 'live')); const z = g.snap?.zp ?? [0, 0]; E.za.style.width = `${(z[g.you] / RULES.zoneHold) * 100}%`; E.zc.style.width = `${(z[1 - g.you] / RULES.zoneHold) * 100}%`;
+    E.zb.classList.toggle('hide', !(g.snap?.zo && g.phase === 'live')); const z = g.snap?.zp ?? [0, 0]; E.za.style.width = `${(z[g.side] / RULES.zoneHold) * 100}%`; E.zc.style.width = `${(z[1 - g.side] / RULES.zoneHold) * 100}%`;
     set(E.hp, String(Math.max(0, p.hp))); E.vital.classList.toggle('well', p.hp >= 100); E.vital.classList.toggle('low', p.hp <= 35); set(E.spd, `${Math.round(Math.hypot(p.vx, p.vz))} u/s`);
     set(E.wn, p.reloadT > 0 ? 'Reloading' : w.name); set(E.am, w.mag ? String(p.ammo[p.slot]) : '–'); E.am.classList.toggle('dry', w.mag > 0 && p.ammo[p.slot] <= w.mag * 0.25); set(E.rs, w.mag ? String(p.reserve[p.slot]) : '');
     const ab = CHARACTERS[p.char].ability; const S = (i: number, sign: IconId, name: string, key: string, n: number, cd: number, max: number, b: string) => { const e = this.slots[i], c = e.children as unknown as HTMLElement[]; set(c[0], name); set(c[1], key); if (e.dataset.i !== sign) { e.dataset.i = sign; e.querySelector('.ico')?.remove(); e.append(icon(sign)); } set(c[2], n > 0 && cd <= 0 ? String(n) : cd > 0 ? String(Math.ceil(cd)) : '0'); c[3].style.height = cd > 0 ? `${clamp(cd / max, 0, 1) * 100}%` : '0'; e.classList.toggle('off', n <= 0 && cd <= 0); e.classList.toggle('wait', cd > 0); if (t) { const q = this.tb[b]; const s = `${name}|${n}|${Math.ceil(cd)}`; if (q.dataset.s !== s) { q.dataset.s = s; q.replaceChildren(icon(sign)); h('em', '', name, q); h('small', '', cd > 0 ? `${Math.ceil(cd)}s` : String(n), q); q.classList.toggle('off', n <= 0 && cd <= 0); } } };

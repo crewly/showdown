@@ -9,7 +9,8 @@ import { newTrace, rectsOverlap, type World } from './world.ts';
 
 export interface PlaceAsk { kind: ObjKind; x: number; z: number; y: number; rot: number }
 export interface PlaceCtx {
-  map: MapDef; world: World; nav: Nav; owner: number;
+  map: MapDef; world: World; nav: Nav; owner: number; // the player it will belong to
+  side: number; // whose half: 0 has negative x
   from: { x: number; y: number; z: number }; // who is placing
   players: { x: number; y: number; z: number }[]; // everyone alive
   keepClear: { x: number; y: number; z: number; r: number }[]; // beacons, pads
@@ -51,7 +52,7 @@ export function fits(a: PlaceAsk, c: PlaceCtx): Verdict {
   else if (Math.hypot(x - c.from.x, z - c.from.z) > RULES.reach || Math.abs(y - c.from.y) > 130) return no('Too far away', y);
 
   const ex = Math.abs(cos) * hw + Math.abs(sin) * hd;
-  if (c.building && (c.owner === 0 ? x + ex > -24 : x - ex < 24)) return no('Build on your own side', y);
+  if (c.building && (c.side === 0 ? x + ex > -24 : x - ex < 24)) return no('Build on your own side', y);
   for (const r of c.map.protect) {
     if (rectsOverlap(x, z, hw, hd, ang, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2, 0)) return no('Protected area', y);
   }

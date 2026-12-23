@@ -13,7 +13,7 @@ import { snapPlacement } from '../shared/snap.ts';
 import { boxBrush, World } from '../shared/world.ts';
 
 const flat = () => { const w = new World(); w.statics = [boxBrush(0, -16, 0, 20000, 16, 20000)]; return w; };
-const env = (world: World, armed = false): StepEnv => ({ world, fields: [], other: null, armed, frozen: false });
+const env = (world: World, armed = false): StepEnv => ({ world, fields: [], others: [], armed, frozen: false });
 const cmd = (s: number, b: number, y = 0): Cmd => ({ s, b, y, p: 0, v: 0, w: -1 });
 const fresh = () => { const p = newPlayer('vex', 'carbine', 'revolver', ['wall', 'smoke']); p.slot = 2; p.y = 0.05; return p; };
 const speed = (p: PState) => Math.hypot(p.vx, p.vz);
@@ -82,7 +82,7 @@ test('pieces fit the gaps in both arenas, and snap into them from a sloppy aim',
 });
 test('snapped pieces meet without a gap, turned or straight, and stay put when there is nothing near', () => {
   const d = new Draft(); d.shell(600, 600, 200); const map = { ...MAPS.kiln(), hx: 600, hz: 600, brushes: d.brushes, protect: [], critical: [], spawns: [{ x: -500, z: 400, yaw: 0 }, { x: 500, z: -400, yaw: 0 }], open: true }, w = worldFor(map), nav = new Nav(map, w);
-  const ctx = { map, world: w, nav, owner: 0, from: { x: 0, y: 0, z: 0 }, players: [], keepClear: [], building: true };
+  const ctx = { map, world: w, nav, owner: 0, side: 0, from: { x: 0, y: 0, z: 0 }, players: [], keepClear: [], building: true };
   for (const rot of [0, 3, 6, 9]) for (const kind of ['barrier', 'wall', 'slit', 'steps'] as const) {
     const a = (rot * Math.PI) / 12, ux = Math.cos(a), uz = -Math.sin(a), first = { id: 1, kind: 'wall' as const, owner: 0, x: -300, y: 0, z: 0, rot, hp: 1, max: 1, until: 0, phase: 0 }; w.dynamics = brushesFor(first);
     const q = snapPlacement({ kind, x: -300 + ux * 108 + uz * 7, y: 0, z: uz * 108 - ux * 7, rot }, ctx), dx = q.ask.x + 300, dz = q.ask.z; assert.ok(q.verdict.ok && q.snapped, `${kind} at ${rot}`);

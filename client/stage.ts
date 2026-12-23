@@ -63,7 +63,7 @@ export class Stage {
   }
   // ---------- placed objects ----------
   setObject(o: Placed) {
-    this.dropObject(o.id); const d = OBJECTS[o.kind], g = buildPiece(o.kind, o.owner === this.side ? TEAM.me : TEAM.foe, this.paint), s = new T.Mesh(skirt(0, 0.4, 0, d.w / 2, d.d / 2, 0), this.softMat()); s.renderOrder = 1; g.add(s);
+    this.dropObject(o.id); const d = OBJECTS[o.kind], g = buildPiece(o.kind, this.teamOf(o.owner) === this.side ? TEAM.me : TEAM.foe, this.paint), s = new T.Mesh(skirt(0, 0.4, 0, d.w / 2, d.d / 2, 0), this.softMat()); s.renderOrder = 1; g.add(s);
     g.position.set(o.x, o.y, o.z); g.rotation.y = (o.rot * Math.PI) / 12; this.scene.add(g); this.objs.set(o.id, { g, o, drop: 1 }); if (o.phase) this.phase(o.id, true);
   }
   dropObject(id: number) { const e = this.objs.get(id); if (!e) return; e.g.traverse((c) => (c as T.Mesh).geometry?.dispose()); this.scene.remove(e.g); this.objs.delete(id); }
@@ -85,13 +85,14 @@ export class Stage {
   // ---------- per frame ----------
   /** Where a player's throwing hand is now, so that what they throw is seen leaving it. Only the picture is moved, and only briefly. */
   handOf: (seat: number) => T.Vector3 | null = () => null;
+  teamOf: (seat: number) => number = (s) => s;
   update(dt: number, build: boolean, zoneOpen: boolean, zone: [number, number], ents: EntNet[], cam: T.Camera, reveal: boolean) {
     this.time += dt; this.grid.visible = build;
     for (const e of this.objs.values()) if (e.drop > 0) { e.drop = Math.max(0, e.drop - dt * 5); e.g.position.y = e.o.y + 90 * e.drop * e.drop; }
     const z = this.zone, me = zone[this.side], foe = zone[1 - this.side], col = me > foe && me > 0 ? TEAM.me : foe > 0 ? TEAM.foe : 0xffd86b, k = Math.max(me, foe) / RULES.zoneHold;
     z.wall.visible = zoneOpen; (z.wall.material as T.ShaderMaterial).uniforms.c.value.setHex(col); (z.wall.material as T.ShaderMaterial).uniforms.o.value = 0.45 + 0.15 * Math.sin(this.time * 4); (z.ring.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.95 : 0.3; (z.ring.material as T.MeshBasicMaterial).color.setHex(zoneOpen ? col : 0xffffff); (z.fill.material as T.MeshBasicMaterial).color.setHex(col); (z.fill.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.12 + 0.4 * k : 0; z.fill.scale.setScalar(zoneOpen ? Math.max(k, 0.02) : 1);
     const seen = new Set<number>();
-    for (const e of ents) { if (e[1] === 'decoy' || e[1] === 'double') continue; seen.add(e[0]); let v = this.ents.get(e[0]); if (!v) { v = makeEnt(e, this.side); this.ents.set(e[0], v); v.root.position.set(e[3], e[4], e[5]); const from = e[1] === 'nade' ? this.handOf(e[2]) : null; if (from && from.distanceTo(v.root.position) < 90) { v.from = new T.Group(); v.from.position.copy(from).sub(v.root.position); v.from.add(v.root); } this.scene.add(v.from ?? v.root); } v.from?.position.multiplyScalar(Math.exp(-dt * 11)); v.update(e, dt, cam, reveal && e[2] !== this.side); }
+    for (const e of ents) { if (e[1] === 'decoy' || e[1] === 'double') continue; seen.add(e[0]); let v = this.ents.get(e[0]); if (!v) { v = makeEnt(e, this.teamOf(e[2]) === this.side); this.ents.set(e[0], v); v.root.position.set(e[3], e[4], e[5]); const from = e[1] === 'nade' ? this.handOf(e[2]) : null; if (from && from.distanceTo(v.root.position) < 90) { v.from = new T.Group(); v.from.position.copy(from).sub(v.root.position); v.from.add(v.root); } this.scene.add(v.from ?? v.root); } v.from?.position.multiplyScalar(Math.exp(-dt * 11)); v.update(e, dt, cam, reveal && e[2] !== this.side); }
     for (const [id, v] of this.ents) if (!seen.has(id)) { if (v.fade && v.fade(dt)) continue; this.scene.remove(v.from ?? v.root); this.ents.delete(id); }
   }
 }
@@ -99,8 +100,8 @@ function skirt(x: number, y: number, z: number, hx: number, hz: number, rot: num
 export function glowMat(color: number, o: number) { return new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { c: { value: new T.Color(color) }, o: { value: o } }, vertexShader: 'varying float v; void main(){v=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float v; uniform vec3 c; uniform float o; void main(){gl_FragColor=vec4(c,o*pow(1.-v,1.6));\n#include <colorspace_fragment>\n}' }); }
 
 interface EntView { root: T.Object3D; from?: T.Group; update(e: EntNet, dt: number, cam: T.Camera, reveal: boolean): void; fade?: (dt: number) => boolean }
-function makeEnt(e: EntNet, side: number): EntView {
-  const root = new T.Group(), col = e[2] === side ? TEAM.me : TEAM.foe, glow = paint(col, 0.4, 0, 1.4), dark = paint(0x2a3135, 0.5, 0.3), m = (g: T.BufferGeometry, mt: T.Material, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, mt); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
+function makeEnt(e: EntNet, ours: boolean): EntView {
+  const root = new T.Group(), col = ours ? TEAM.me : TEAM.foe, glow = paint(col, 0.4, 0, 1.4), dark = paint(0x2a3135, 0.5, 0.3), m = (g: T.BufferGeometry, mt: T.Material, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, mt); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
   const tag = new T.Sprite(new T.SpriteMaterial({ map: tex('puff'), color: 0xff5a36, depthTest: false, transparent: true, opacity: 0.8 })); tag.scale.setScalar(26); tag.visible = false;
   let t = 0; const slide = (n: EntNet, dt: number, k = 30) => { const p = root.position, a = 1 - Math.exp(-dt * k); if (Math.hypot(n[3] - p.x, n[4] - p.y, n[5] - p.z) > 200) p.set(n[3], n[4], n[5]); else p.set(p.x + (n[3] - p.x) * a, p.y + (n[4] - p.y) * a, p.z + (n[5] - p.z) * a); };
   switch (e[1]) {
