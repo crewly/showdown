@@ -42,8 +42,9 @@ function audio() {
   comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.12;
   limit.threshold.value = -3; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.08;
   sound.out.disconnect(); sound.out.connect(comp); makeup.gain.value = GAME_GAIN; comp.connect(makeup); makeup.connect(duck); duck.connect(limit); const master = c.createGain(); master.gain.value = 0.85; limit.connect(master); master.connect(c.destination); // headroom: the limiter can overshoot a little sound.wind.gain.value = 0;
-  guns = new Guns(c, duck, (name) => `sounds/gun-${name}.wav`);
-  rewards = new Rewards(c, duck.gain, limit, (set, name) => `sounds/${set}-${name}.wav`);
+  const wave = async (name) => { const r = await fetch(`sounds/${name}.wav`); if (!r.ok) throw new Error(`${name}: ${r.status}`); return c.decodeAudioData(await r.arrayBuffer()); };
+  guns = new Guns(c, duck, (name) => wave(`gun-${name}`));
+  rewards = new Rewards(c, duck.gain, limit, wave);
 }
 const FIGHT = ['head', 'hit', 'headkill', 'round', 'reload', 'place'];
 const say = (t) => { $('now').textContent = t; };
@@ -51,8 +52,8 @@ const live = (set) => document.querySelectorAll('#pads .pad').forEach((p) => p.c
 
 // The gun under the hit sounds is the version chosen, or else the one heard last.
 const version = () => st.version ?? st.heard;
-const loadGun = (v, id) => (v === 'old' ? Promise.resolve() : guns.load(v, id));
-const fire = (v, id, far = 0, pan = 0) => { if (v === 'old') sound.shot(id, far ? { x: 420, y: 0, z: -520 } : null); else guns.shot(v, id, far, pan); };
+const loadGun = (v, id) => (v === 'old' ? Promise.resolve() : guns.load(`${v}-`, id));
+const fire = (v, id, far = 0, pan = 0) => { if (v === 'old') sound.shot(id, far ? { x: 420, y: 0, z: -520 } : null); else guns.shot(`${v}-`, id, far, pan); };
 const liveGun = (v) => document.querySelectorAll('#gpads .pad').forEach((p) => p.classList.toggle('live', p.dataset.v === v));
 const gsay = (t) => { $('gnow').textContent = t; };
 const hush = () => { turn++; gturn++; timers.forEach(clearTimeout); timers = []; rewards?.stop(); guns?.stop(); live(); liveGun(); };
@@ -71,9 +72,9 @@ async function play(set) {
   audio(); hush(); const my = turn, ver = version(); rewards.emphasis = st.emph; rewards.rising = st.rising;
   const { ev, mode } = st, need = mode === 'fight' ? FIGHT : mode === 'game' && (ev === 'round' || ev === 'match') ? [ev, 'headkill'] : [ev];
   live(set); say(`Loading ${nameOf(SETS, set)}…`);
-  try { await Promise.all([rewards.load(set, need), loadGun(ver, st.gun), mode === 'fight' && loadGun(ver, 'carbine')]); } catch { if (my === turn) { live(); say('That sound did not load. Check your connection and tap it again.'); } return; }
+  try { await Promise.all([rewards.load(`${set}-`, need), loadGun(ver, st.gun), mode === 'fight' && loadGun(ver, 'carbine')]); } catch { if (my === turn) { live(); say('That sound did not load. Check your connection and tap it again.'); } return; }
   if (my !== turn) return;
-  const at = (t, f) => timers.push(setTimeout(f, t * 1000)), R = (e) => { rewards.play(set, e, AFTER_SHOT); }, shot = (e) => { fire(ver, st.gun); if (e) R(e); };
+  const at = (t, f) => timers.push(setTimeout(f, t * 1000)), R = (e) => { rewards.play(`${set}-`, e, AFTER_SHOT); }, shot = (e) => { fire(ver, st.gun); if (e) R(e); };
   const gap = GUNS.find((g) => g[0] === st.gun)[3], label = nameOf(EVENTS, ev), title = nameOf(SETS, set); let end = 1;
   const inGame = (t) => {
     if (['head', 'hit', 'kill', 'headkill'].includes(ev)) at(t, () => shot(ev));
@@ -82,7 +83,7 @@ async function play(set) {
     else at(t, () => { sound.play(ev === 'place' ? 'place' : 'dash'); R(ev); });
   };
   say(`${title}: ${label.toLowerCase()}`);
-  if (mode === 'alone') { rewards.play(set, ev); end = ev === 'match' ? 3 : ev === 'round' ? 1.8 : 0.9; }
+  if (mode === 'alone') { rewards.play(`${set}-`, ev); end = ev === 'match' ? 3 : ev === 'round' ? 1.8 : 0.9; }
   else if (mode === 'game') { inGame(0); end = ev === 'match' ? 3.6 : ev === 'round' ? 2.4 : 1.4; }
   else if (mode === 'row') { const g = Math.max(gap, ev === 'hit' ? 0.1 : 0.34); for (let i = 0; i < 8; i++) inGame(i * g); end = 8 * g + 0.8; }
   else {

@@ -15,23 +15,25 @@ export class Rewards {
   emphasis: Emphasis = 'balanced'; rising = false;
   private bufs = new Map<string, Promise<AudioBuffer>>(); private ready = new Map<string, AudioBuffer>(); private live = new Set<AudioBufferSourceNode>(); private last = -1; private streak = 0; private streakAt = -9; private bus: GainNode;
   /** game is the gain node that carries every other sound. Rewards go to out directly, past the game's compressor. */
-  constructor(private ctx: AudioContext, private game: AudioParam, out: AudioNode, private url: (set: string, name: string) => string) { this.bus = ctx.createGain(); this.bus.connect(out); }
+  constructor(private ctx: AudioContext, private game: AudioParam, out: AudioNode, private get: (name: string) => Promise<AudioBuffer>) { this.bus = ctx.createGain(); this.bus.connect(out); }
 
   static files(ev: RewardEvent) { const n = TAKES[ev]; return n ? Array.from({ length: n }, (_, i) => `${ev}${i + 1}`) : [ev]; }
+  /** set is a prefix for trying out alternatives. The game has one set and leaves it empty. */
   async load(set: string, evs: RewardEvent[]) {
     await Promise.all(evs.flatMap((e) => Rewards.files(e)).map((name) => {
-      const k = `${set}-${name}`; let p = this.bufs.get(k);
-      if (!p) { p = fetch(this.url(set, name)).then((r) => { if (!r.ok) throw new Error(`${k}: ${r.status}`); return r.arrayBuffer(); }).then((b) => this.ctx.decodeAudioData(b)); this.bufs.set(k, p); p.then((b) => this.ready.set(k, b), () => this.bufs.delete(k)); }
+      const k = set + name; let p = this.bufs.get(k);
+      if (!p) { p = this.get(k); this.bufs.set(k, p); p.then((b) => this.ready.set(k, b), () => this.bufs.delete(k)); }
       return p;
     }));
   }
   play(set: string, ev: RewardEvent, delay = 0) {
     const names = Rewards.files(ev); let i = Math.floor(Math.random() * names.length); if (names.length > 1 && i === this.last) i = (i + 1) % names.length; this.last = i;
-    const buf = this.ready.get(`${set}-${names[i]}`); if (!buf) return;
+    const buf = this.ready.get(set + names[i]); if (!buf) return false;
     const c = this.ctx, t = c.currentTime + delay, m = EMPHASIS[this.emphasis], s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; g.gain.value = m.gain;
     if (ev === 'hit') { this.streak = t - this.streakAt < 1.2 ? this.streak + 1 : 0; this.streakAt = t; if (this.rising) s.playbackRate.value = 2 ** (Math.min(this.streak, 7) / 12); }
     s.connect(g); g.connect(this.bus); s.start(t); this.live.add(s); s.onended = () => { this.live.delete(s); g.disconnect(); };
     if (m.duck < 1 && HOLD[ev]) { const to = ev === 'hit' ? (1 + m.duck) / 2 : m.duck; this.game.cancelScheduledValues(t); this.game.setTargetAtTime(to, t, 0.004); this.game.setTargetAtTime(1, t + HOLD[ev], 0.07); }
+    return true;
   }
   stop() { for (const s of this.live) try { s.stop(); } catch { /* already ended */ } this.live.clear(); this.streakAt = -9; this.game.cancelScheduledValues(0); this.game.value = 1; }
 }

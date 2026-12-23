@@ -1,31 +1,45 @@
-// Every sound is synthesised, so each weapon can have its own voice without audio files.
+// Gunshots and most rewards are files made by tools/sounds. Everything else is synthesised as it plays.
 import type { WeaponId } from '../shared/weapons.ts';
 import { REWARDS, type Reward } from './rewards.ts';
+import { Guns, type GunId } from './gun-player.ts';
+import { AFTER_SHOT, GAME_GAIN, Rewards, type RewardEvent } from './reward-player.ts';
+import { sample } from './samples.ts';
+
+const GUN_IDS: GunId[] = ['carbine', 'pistol', 'revolver', 'smg', 'shotgun', 'longrifle', 'autopistol', 'ricochet'];
+/** Rewards that have a chosen sound, and how long they wait. A win waits for the kill that earned it to be heard. */
+const CHOSEN: Partial<Record<Reward, [RewardEvent, number]>> = { body: ['hit', 0], head: ['head', 0], kill: ['kill', 0], headKill: ['headkill', 0], roundWin: ['round', 0.6], matchWin: ['match', 0.6] };
 
 type At = { x: number; y: number; z: number } | null;
 export class Sound {
-  ctx: AudioContext | null = null; private out!: GainNode; private direct!: GainNode; private noise!: AudioBuffer; volume = 0.7; private wind: GainNode | null = null; occluded: (p: { x: number; y: number; z: number }) => boolean = () => false;
+  ctx: AudioContext | null = null; private out!: GainNode; private direct!: GainNode; private noise!: AudioBuffer; volume = 0.7; private master!: GainNode; private shots!: GainNode; private guns!: Guns; private rewards!: Rewards; private shotAt = -9; private wind: GainNode | null = null; occluded: (p: { x: number; y: number; z: number }) => boolean = () => false;
   /** Browsers only allow audio after a click or tap. */
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const A = window.AudioContext ?? (window as any).webkitAudioContext; if (!A) return;
     const c = (this.ctx = new A({ latencyHint: 'interactive' })), k = c.createDynamicsCompressor(); k.threshold.value = -14; k.ratio.value = 5; k.attack.value = 0.002; k.release.value = 0.12;
-    this.out = c.createGain(); this.out.gain.value = this.volume; this.out.connect(k); k.connect(c.destination);
-    this.direct = c.createGain(); this.direct.gain.value = this.volume * 0.8; this.direct.connect(c.destination);
+    this.out = c.createGain(); this.out.gain.value = 0.7; this.out.connect(k);
+    // Gunshots join after the compressor, which would flatten their punch. Rewards join after the dip they cause.
+    const up = c.createGain(), dip = c.createGain(), limit = c.createDynamicsCompressor(); this.shots = c.createGain(); this.master = c.createGain(); up.gain.value = GAME_GAIN; this.master.gain.value = this.volume * 0.93; // headroom, the limiter can overshoot a little
+    limit.threshold.value = -3; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.08;
+    k.connect(up); up.connect(dip); this.shots.connect(dip); dip.connect(limit); limit.connect(this.master); this.master.connect(c.destination);
+    const get = (name: string) => sample(c, name); this.guns = new Guns(c, this.shots, get); this.rewards = new Rewards(c, dip.gain, limit, get); this.rewards.emphasis = 'strong'; this.rewards.rising = true;
+    // Until a sound is ready, or if it can't be decoded, the synthesised one plays.
+    this.rewards.load('', ['hit', 'head', 'kill', 'headkill', 'reload', 'place', 'round', 'match']).catch((e) => console.warn(e)); for (const id of GUN_IDS) this.guns.load('', id).catch((e) => console.warn(e));
+    this.direct = c.createGain(); this.direct.gain.value = 0.56; this.direct.connect(limit);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const n = c.createBufferSource(), f = c.createBiquadFilter(); n.buffer = this.noise; n.loop = true; f.type = 'lowpass'; f.frequency.value = 260; this.wind = c.createGain(); this.wind.gain.value = 0.02; n.connect(f); f.connect(this.wind); this.wind.connect(this.out); n.start();
+    const n = c.createBufferSource(), f = c.createBiquadFilter(); n.buffer = this.noise; n.loop = true; f.type = 'lowpass'; f.frequency.value = 260; this.wind = c.createGain(); this.wind.gain.value = 0.008; n.connect(f); f.connect(this.wind); this.wind.connect(this.out); n.start();
   }
-  setVolume(v: number) { this.volume = v; if (this.ctx) { this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); this.direct.gain.setTargetAtTime(v * 0.8, this.ctx.currentTime, 0.02); } }
+  setVolume(v: number) { this.volume = v; if (this.ctx) this.master.gain.setTargetAtTime(v * 0.93, this.ctx.currentTime, 0.02); }
   listener(x: number, y: number, z: number, yaw: number) {
     const l = this.ctx?.listener; if (!l) return; const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     if (l.positionX) { l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; l.upY.value = 1; l.upZ.value = 0; l.upX.value = 0; } else { l.setPosition(x, y, z); l.setOrientation(fx, 0, fz, 0, 1, 0); }
   }
-  private bus(at: At, gain: number, ref = 220): AudioNode {
+  private bus(at: At, gain: number, ref = 220, to: AudioNode = this.out): AudioNode {
     const c = this.ctx!, g = c.createGain(); g.gain.value = gain;
-    if (!at) { g.connect(this.out); return g; }
+    if (!at) { g.connect(to); return g; }
     const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1.3; p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z;
     if (this.occluded(at)) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100; g.connect(f); f.connect(p); g.gain.value *= 0.8; } else g.connect(p);
-    p.connect(this.out); return g;
+    p.connect(to); return g;
   }
   private hiss(o: AudioNode, t: number, type: BiquadFilterType, f0: number, f1: number, q: number, len: number, g: number, att = 0.001) {
     const c = this.ctx!, s = c.createBufferSource(), f = c.createBiquadFilter(), e = c.createGain(); s.buffer = this.noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
@@ -37,7 +51,9 @@ export class Sound {
   private click(o: AudioNode, t: number, f: number, g: number) { this.hiss(o, t, 'bandpass', f, f * 0.7, 4, 0.03, g); this.tone(o, t, 'square', f * 0.35, f * 0.2, 0.015, g * 0.2); }
 
   shot(w: WeaponId, at: At) {
-    if (!this.ctx) return; const t = this.ctx.currentTime, own = !at, o = this.bus(at, own ? 0.75 : 1.25, 420), v = 0.94 + Math.random() * 0.12;
+    if (!this.ctx) return; if (!at) this.shotAt = this.ctx.currentTime;
+    if (w !== 'blade' && this.guns.has('', w)) { this.guns.shot('', w, 0, 0, at ? this.bus(at, 0.9, 420, this.shots) : this.shots); return; }
+    const t = this.ctx.currentTime, own = !at, o = this.bus(at, own ? 0.75 : 1.25, 420), v = 0.94 + Math.random() * 0.12;
     switch (w) {
       case 'revolver': this.hiss(o, t, 'lowpass', 7000, 300, 0.6, 0.34, 1.2); this.tone(o, t, 'sine', 170 * v, 36, 0.3, 1.25); this.tone(o, t, 'triangle', 620, 90, 0.07, 0.6); this.hiss(o, t + 0.05, 'bandpass', 900, 240, 0.7, 0.85, 0.24); if (own) this.click(o, t + 0.24, 2600, 0.22); break;
       case 'pistol': this.hiss(o, t, 'lowpass', 6500, 900, 0.6, 0.13, 0.85); this.tone(o, t, 'sine', 240 * v, 60, 0.12, 0.75); this.hiss(o, t + 0.02, 'bandpass', 1400, 500, 0.8, 0.28, 0.13); break;
@@ -50,7 +66,9 @@ export class Sound {
       case 'blade': this.hiss(o, t, 'bandpass', 900, 3600, 1.6, 0.15, 0.5, 0.05); break;
     }
   }
-  reward(n: Reward) { if (!this.ctx) return; REWARDS[n]({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
+  /** Small wins that sit on top of the ordinary sound of the action. */
+  done(n: 'reload' | 'place') { if (this.ctx) this.rewards.play('', n); }
+  reward(n: Reward) { if (!this.ctx) return; const pick = CHOSEN[n]; if (pick && this.rewards.play('', pick[0], pick[1] || Math.max(0, this.shotAt + AFTER_SHOT - this.ctx.currentTime))) return; REWARDS[n]({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
   step(at: At, vol: number, metal = false) { if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, (at ? 1.5 : 0.22) * vol, 190), v = 0.85 + Math.random() * 0.3; this.hiss(o, t, 'lowpass', 1500 * v, 300, 0.8, 0.075, 0.55); this.tone(o, t, 'sine', 105 * v, 48, 0.06, 0.6); if (metal) this.tone(o, t, 'triangle', 420 * v, 380, 0.09, 0.1); this.hiss(o, t + 0.045, 'highpass', 3200, 4200, 0.6, 0.035, 0.1); }
   play(n: string, at: At = null, vol = 1) {
     if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, vol * (at ? 1.2 : 0.7), 260);
