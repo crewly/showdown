@@ -53,7 +53,7 @@ const snaps: Extract<ServerMsg, { t: 's' }>[] = [];
 for (const gad of GADGET_IDS) {
   const m = new Match({ map: 'kiln', rounds: 5, seed: 3 }), other = GADGET_IDS.find((g) => g !== gad)!; let seen: Extract<ServerMsg, { t: 's' }> | null = null;
   const a = m.join('a', 'vex', () => {}, null, { ...DEFAULT_LOADOUT, gad: [gad, other] }), b = m.join('b', 'iris', (q) => { if (q.t === 's') { seen = q; snaps.push(q); } });
-  m.begin(); for (let i = 0; i < (RULES.buildTime + RULES.revealTime + RULES.liveCountdown + 0.2) / DT; i++) m.step(); assert.equal(m.phase, 'live');
+  m.begin(); for (let i = 0; i < (RULES.buildTime + RULES.revealTime + RULES.liveCountdown + 0.2) / DT; i++) m.step(); assert.equal(m.phase, 'live'); Object.assign(a.ps, { x: -150, z: 60 }); // open floor, with room for anything
   let n = 0; const go = (bits: number) => { m.message(a, { t: 'c', c: [{ s: ++n, b: bits, y: a.ps.yaw, p: -0.3, v: m.tick, w: -1 }] }); a.revealed = m.tick + 9; m.step(); return openRival(seen!.pl[0]); };
   assert.equal(go(0).act, null); assert.equal(go(B.G1).hold, gad); assert.equal(go(B.G1).act, null); const before = a.ps.gadN[0]; let op = go(0);
   for (let i = 0; gad === 'wall' && op.act === null && i < 40; i++) { const s = m.map.zone; Object.assign(a.ps, { x: s.x + Math.cos(i) * i * 9, z: s.z + Math.sin(i) * i * 9, y: 0.05, yaw: i }); go(B.G1); op = go(0); assert.equal(a.ps.gadN[0] < before, op.act !== null, 'a refused wall shows nothing'); }

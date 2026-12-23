@@ -7,7 +7,7 @@ import { DEFAULT_LOADOUT, NOBODY, type Brain, type Match, type Seat } from './ma
 import { randomWorn } from './skins.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
-import { DRUM, OBJECTS, type ObjKind } from './objects.ts';
+import { DRUM, OBJECTS, SPAN, type ObjKind } from './objects.ts';
 import { snapPlacement } from './snap.ts';
 import { B, currentSpread, eyeOf, eyePos, weaponOf, type Cmd, type PState } from './player.ts';
 import type { Loadout } from './protocol.ts';
@@ -118,12 +118,16 @@ export class Bot implements Brain {
   /** Tries many spots in its own half for each piece and keeps the one where that piece does its job best. */
   private planBuild(m: Match, me: Seat) {
     this.plan = []; this.tried = 0; this.pressT = this.r(1.2, 2.4);
-    const nav = m.nav, foe = m.map.spawns[1 - me.team], sg = me.team ? 1 : -1, z0 = m.map.zone, primary = me.load.primary, mine = [...m.objects.values()].filter((o) => o.owner === me.id), team = [...m.objects.values()].filter((o) => o.owner !== me.id && m.seats[o.owner].team === me.team);
+    const nav = m.nav, H = m.map.hx, foe = m.map.spawns[1 - me.team], sg = me.team ? 1 : -1, z0 = m.map.zone, primary = me.load.primary, mine = [...m.objects.values()].filter((o) => o.owner === me.id), team = [...m.objects.values()].filter((o) => o.owner !== me.id && m.seats[o.owner].team === me.team);
     // After losing with a layout, take part of it back and try something else
     if (this.lostRounds > 0) for (const o of mine.splice(0, 2)) m.message(me, { t: 'sell', id: o.id });
     let money = me.budget, room = m.cap(me) - m.countOf(me.id);
     const menu: [ObjKind, number][] = [['barrier', 2.5], ['wall', 2.5], ['slit', primary === 'longrifle' || primary === 'carbine' ? 3 : 1], ['bars', 1], ['steps', primary === 'longrifle' ? 1.2 : 0.5], ['drum', 1.2]];
     const have = (k: ObjKind) => this.plan.filter((p) => p.kind === k).length + mine.filter((o) => o.kind === k).length;
+    // Lines of sight between the two halves. A wall is worth most where it cuts many of them
+    const lines: number[][] = [], half = (s: number) => nav.nearest(s * this.r(40, H * 0.75), 0, this.r(-m.map.hz + 40, m.map.hz - 40));
+    for (let i = 0; i < 90 * this.skill.sense; i++) { const a = half(sg), b = half(-sg); if (a >= 0 && b >= 0 && m.world.sees({ x: nav.cx(a), y: nav.y[a] + 60, z: nav.cz(a) }, { x: nav.cx(b), y: nav.y[b] + 45, z: nav.cz(b) })) lines.push([nav.cx(a), nav.cz(a), nav.cx(b), nav.cz(b)]); }
+    const cuts = (x: number, z: number) => lines.filter(([ax, az, bx, bz]) => (ax - x) * (bx - x) < 0 && Math.abs(az + ((bz - az) * (x - ax)) / (bx - ax) - z) < SPAN / 2).length / (lines.length || 1);
     for (let t = 0; t < 14 && room > 0; t++) {
       const can = menu.filter(([k]) => OBJECTS[k].cost <= money && have(k) < (OBJECTS[k].most ?? 2));
       if (!can.length) break;
@@ -134,13 +138,13 @@ export class Bot implements Brain {
         const n = nav.nearest(sg * this.r(50, m.map.hx * 0.72), 0, this.r(-m.map.hz + 50, m.map.hz - 50));
         if (n < 0) continue;
         const x = nav.cx(n), z = nav.cz(n), y = nav.y[n], d = dist2(x, z, z0.x, z0.z);
-        if ([...this.plan, ...mine, ...team].some((p) => dist2(p.x, p.z, x, z) < 130)) continue;
+        if ([...this.plan, ...mine, ...team].some((p) => dist2(p.x, p.z, x, z) < SPAN + 24)) continue;
         const open = m.world.sees({ x, y: y + 60, z }, { x: z0.x, y: z0.y + 50, z: z0.z }), lane = Math.min(...nav.crit.map((c) => dist2(x, z, nav.cx(c), nav.cz(c))));
-        const s = this.r(0, 60) + (kind === 'slit' || kind === 'steps' ? (open ? 200 : 0) - Math.abs(d - 420) * 0.4
-          : kind === 'barrier' ? (open ? 90 : 0) - Math.abs(d - 260) * 0.3
-          : kind === 'wall' ? (open ? 120 : 0) - Math.abs(d - 350) * 0.2 - lane * 0.2
-          : kind === 'drum' ? -lane * 0.5 - Math.abs(Math.abs(x) - 110) * 0.8 // by the middle, where the rival arrives and this bot doesn't wait
-          : -lane * 0.5 - Math.abs(d - 300) * 0.2); // bars belong where people pass
+        const s = this.r(0, 60) + (kind === 'slit' || kind === 'steps' ? (open ? 200 : 0) - Math.abs(d - H * 0.55) * 0.4
+          : kind === 'barrier' ? (open ? 90 : 0) - Math.abs(d - H * 0.35) * 0.3
+          : kind === 'wall' ? (open ? 60 : 0) + cuts(x, z) * 500 - Math.abs(d - H * 0.42) * 0.2
+          : kind === 'drum' ? -lane * 0.5 - Math.abs(Math.abs(x) - H * 0.16) * 0.8 // by the middle, where the rival arrives and this bot doesn't wait
+          : -lane * 0.5 - Math.abs(d - H * 0.4) * 0.2); // bars belong where people pass
         if (s > bs) { bs = s; best = n; }
       }
       if (best < 0) continue;
@@ -451,7 +455,7 @@ export class Bot implements Brain {
       // Opening: most rounds start by taking a position and watching before moving on
       if (this.opening < 0.62 * sk.sense + 0.1 && this.mood === 'hunt' && !k && m.phase === 'live') {
         if (this.post < 0 && this.rand() < sk.sense * 0.7) this.post = this.nest(m, me);
-        if (this.post < 0) { const c = m.nav.crit, sg = me.team ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > 120 && x < m.map.hx * 0.72) this.post = n; } }
+        if (this.post < 0) { const c = m.nav.crit, sg = me.team ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > m.map.hx * 0.16 && x < m.map.hx * 0.72) this.post = n; } }
         goal = this.post; if (goal < 0 || dist2(m.nav.cx(goal), m.nav.cz(goal), p.x, p.z) < 40) { this.opening = 1; this.post = -1; this.setMood('hold', this.r(2.5, 7)); return b; }
       } else      if (this.mood === 'zone') { const z = m.map.zone; const n = m.sizes[me.team], a = me.id * 2.4; goal = n > 1 ? nav.nearest(z.x + Math.cos(a) * 58, z.y, z.z + Math.sin(a) * 58) : nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }
       else if (k && fresh < 7) goal = nav.nearest(k.x, k.y, k.z);
@@ -493,7 +497,7 @@ export class Bot implements Brain {
 
   private patrol(m: Match, me: Seat): number {
     const c = m.nav.crit, sg = me.team ? -1 : 1;
-    for (let i = 0; i < 12; i++) { const n = c[Math.floor(this.rand() * c.length)]; const x = m.nav.cx(n) * sg; if (x > (this.now % 60 < 30 ? -100 : -320) && x < m.map.hx * 0.8 && dist2(m.nav.cx(n), m.nav.cz(n), me.ps.x, me.ps.z) > 180) return n; }
+    for (let i = 0; i < 12; i++) { const n = c[Math.floor(this.rand() * c.length)]; const x = m.nav.cx(n) * sg; if (x > (this.now % 60 < 30 ? -0.13 : -0.4) * m.map.hx && x < m.map.hx * 0.8 && dist2(m.nav.cx(n), m.nav.cz(n), me.ps.x, me.ps.z) > 180) return n; }
     return m.nav.start[1 - me.team];
   }
 
