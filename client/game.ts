@@ -9,7 +9,7 @@ import { clamp, dirFrom, lerp, wrap, yawTo, pitchTo } from '../shared/math.ts';
 import { Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, OBJECTS, ROT_STEPS, type ObjKind, type Placed } from '../shared/objects.ts';
 import { checkPlacement, type PlaceCtx } from '../shared/placement.ts';
-import { applyKick, B, clonePlayer, currentSpread, eyeOf, newOut, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
+import { applyKick, B, clonePlayer, currentSpread, eyeOf, newOut, shotDir, stepPlayer, ultOn, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
 import type { EntNet, Ev, Phase, Rival, SeatInfo, ServerMsg } from '../shared/protocol.ts';
 import { WEAPONS } from '../shared/weapons.ts';
 import { bulletFilter, newTrace, type World } from '../shared/world.ts';
@@ -54,7 +54,7 @@ export class Game {
   // ---------- from the referee ----------
   private onSnap(m: Snap) {
     if (!this.stage) return; this.snap = m; if (m.ph !== this.phase) this.onPhase(m.ph); this.left = m.tl; this.world.gateOn = m.ph === 'build';
-    if (m.op) { const l = this.snaps[this.snaps.length - 1]; if (l && Math.hypot(l.op.x - m.op.x, l.op.z - m.op.z, l.op.y - m.op.y) > 120) this.snaps = []; this.snaps.push({ k: m.k, op: m.op }); if (this.snaps.length > 40) this.snaps.shift(); }
+    if (m.op) { const l = this.snaps[this.snaps.length - 1]; if (l && Math.hypot(l.op.x - m.op.x, l.op.z - m.op.z, l.op.y - m.op.y) > 120) this.snaps = []; this.snaps.push({ k: m.k, op: m.op }); if (this.snaps.length > 40) this.snaps.shift(); } else this.snaps = []; // out of sight
     for (const e of m.ev) this.event(e);
     if (!this.ready) { this.me = clonePlayer(m.me); this.prev = clonePlayer(m.me); this.ready = true; this.rk = m.k; this.seq = Math.max(this.seq, m.a); this.input.yaw = m.me.yaw; return; }
     // Take the referee's answer, then replay what it has not seen yet
@@ -71,8 +71,8 @@ export class Game {
     const mine = 'p' in e && e.p === this.you, fx = this.fx, wallC = this.map.look.prop;
     switch (e.k) {
       case 'shot': {
-        const foe = new T.Vector3(); if (!mine) { if (this.body && !e.fake) { this.body.muzzle(foe); } else foe.set(e.o[0], e.o[1] - 6, e.o[2]); this.snd.shot(e.w, { x: e.o[0], y: e.o[1], z: e.o[2] }); if (e.w !== 'blade') fx.muzzle(foe, e.w === 'shotgun' || e.w === 'longrifle' ? 46 : 28, false); }
-        for (const r of e.r) { if (e.w !== 'blade' || r[6] === 2) fx.impact(r, wallC); if (!mine && e.w !== 'blade') { const b = new T.Vector3(r[0], r[1], r[2]), t = TRACER[e.w]; if (t) fx.tracer(foe, b, t[0], t[1] * 1.5, e.w === 'longrifle' ? 0.35 : 0.1); this.whiz(foe, b); } }
+        const foe = new T.Vector3(); if (!mine) { if (this.body?.root.visible && !e.fake) { this.body.muzzle(foe); } else foe.set(e.o[0], e.o[1] - 6, e.o[2]); this.snd.shot(e.w, { x: e.o[0], y: e.o[1], z: e.o[2] }, e.quiet); if (e.w !== 'blade' && !e.quiet) fx.muzzle(foe, e.w === 'shotgun' || e.w === 'longrifle' ? 46 : 28, false); }
+        for (const r of e.r) { if (e.w !== 'blade' || r[6] === 2) fx.impact(r, wallC); if (!mine && e.w !== 'blade') { const b = new T.Vector3(r[0], r[1], r[2]), t = TRACER[e.w]; if (t && !e.quiet) fx.tracer(foe, b, t[0], t[1] * 1.5, e.w === 'longrifle' ? 0.35 : 0.1); this.whiz(foe, b); } }
         if (e.r.length && e.r[0][6] === 1) this.snd.play('impact', { x: e.r[0][0], y: e.r[0][1], z: e.r[0][2] }, 0.6); break;
       }
       case 'hit': this.hud.hit(e, this.cam); this.snd.reward(e.decoy ? 'double' : e.kill ? (e.head ? 'headKill' : 'kill') : e.head ? 'head' : 'body'); break;
@@ -96,6 +96,7 @@ export class Game {
   private fxEvent(e: Extract<Ev, { k: 'fx' }>) {
     const f = this.fx, c = e.p === this.you ? TEAM.me : TEAM.foe, own = e.p === this.you && Math.hypot(e.x - this.me.x, e.z - this.me.z) < 40;
     if (e.n !== 'jam') this.snd.play(e.n, own && e.n !== 'boom' ? null : e, 1);
+    if (e.n === 'ult') { const who = this.seats[e.p], u = CHARACTERS[who.char].ultimate; f.ring(e.x, e.y - 38, e.z, 160, c, 0.8, true); if (e.p === this.you) this.hud.toast(u.name); else this.hud.banner(u.name, u.counter, 2.2); }
     if (e.n === 'boom') { f.boom(e.x, e.y, e.z); const d = Math.hypot(e.x - this.me.x, e.y - this.me.y, e.z - this.me.z); this.shake = Math.min(1, this.shake + Math.max(0, 1 - d / 700)); }
     if (e.n === 'pop') f.burst(e.x, e.y + 10, e.z, 0, 0.5, 0, 24, 130, 0x9fe8e0, 5, 0.5); if (e.n === 'ping') f.ring(e.x, e.y, e.z, 330, c, 0.8); if (e.n === 'scan') f.ring(e.x, e.y, e.z, 1400, c, 1.2, true); if (e.n === 'tele') { f.burst(e.x, e.y + 36, e.z, 0, 1, 0, 40, 130, 0xb7fff2, 6, 0.7); f.ring(e.x, e.y, e.z, 60, c, 0.5); } if (e.n === 'pad') f.ring(e.x, e.y, e.z, 70, 0xffffff, 0.4); if (e.n === 'plant') f.ring(e.x, e.y, e.z, 26, c, 0.3); if (e.n === 'hum') f.ring(e.x, e.y, e.z, 50, c, 0.6); if (e.n === 'bounce') f.burst(e.x, e.y, e.z, 0, 0.3, 0, 5, 90, 0xffc27a, 3, 0.25);
   }
@@ -106,14 +107,14 @@ export class Game {
     const c: Cmd = { s: ++this.seq, b: bits, y: inp.yaw, p: inp.pitch, v: this.rk, w: inp.slot }; inp.slot = -1; this.prev = clonePlayer(this.me); const o = newOut(), p = this.me, was = p.slot;
     if (this.phase === 'live' && p.ammo[p.slot] === 0 && p.reserve[p.slot] === 0 && c.w < 0 && p.slot < 2) c.w = p.slot === 0 && p.ammo[1] + p.reserve[1] > 0 ? 1 : 2;
     stepPlayer(p, c, this.env(), o); for (let i = 0; i < o.shots; i++) this.localShot(c.s);
-    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
+    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
     const w = weaponOf(p); if (o.reloadStart) { this.reloadStage = 1; if (w.id === 'longrifle') s.play('boltOpen'); else if (!w.shellReload) s.play(w.id === 'revolver' ? 'casings' : w.id === 'ricochet' ? 'hinge' : w.id === 'smg' ? 'boltOpen' : 'out'); } if (p.reloadT <= 0) this.reloadStage = 0; else if (!w.shellReload) { const t = 1 - p.reloadT / w.reload; if (this.reloadStage === 1 && t > 0.58) { this.reloadStage = 2; s.play(w.id === 'ricochet' ? 'round' : 'in'); } if (this.reloadStage === 2 && t > 0.8) { this.reloadStage = 3; s.play(w.id === 'revolver' ? 'spin' : w.id === 'ricochet' ? 'snap' : w.id === 'smg' ? 'slap' : 'rack'); } }
     this.pend.push(c); if (this.pend.length > 128) this.pend.shift(); this.link.send({ t: 'c', c: [c] }); this.link.step?.();
   }
   private dip = 0; private vmDip(v: number) { this.dip = Math.min(8, v / 70); }
   private localShot(seq: number) {
-    const p = this.me, w = weaponOf(p), eye = new T.Vector3(p.x, eyeOf(p), p.z); this.vm.fire(); this.snd.shot(w.id, null);
-    if (w.id !== 'blade') { const m = this.vm.muzzleWorld(this.cam, new T.Vector3()); this.fx.muzzle(m, 10, true); const t = TRACER[w.id]; if (t) for (let i = 0; i < w.pellets; i++) { const d = shotDir(p, Math.random() * 6.28, currentSpread(p) * Math.sqrt(Math.random())), h = this.world.trace(eye.x, eye.y, eye.z, eye.x + d.x * 3000, eye.y + d.y * 3000, eye.z + d.z * 3000, 0, 0, tr, bulletFilter); this.fx.tracer(m, new T.Vector3(h.x, h.y, h.z), t[0], t[1], w.id === 'longrifle' ? 0.3 : 0.08); } }
+    const p = this.me, w = weaponOf(p), eye = new T.Vector3(p.x, eyeOf(p), p.z); this.vm.fire(w.quiet); this.snd.shot(w.id, null, w.quiet);
+    if (w.id !== 'blade') { const m = this.vm.muzzleWorld(this.cam, new T.Vector3()); if (!w.quiet) this.fx.muzzle(m, 10, true); const t = TRACER[w.id]; if (t && !w.quiet) for (let i = 0; i < w.pellets; i++) { const d = shotDir(p, Math.random() * 6.28, currentSpread(p) * Math.sqrt(Math.random())), h = this.world.trace(eye.x, eye.y, eye.z, eye.x + d.x * 3000, eye.y + d.y * 3000, eye.z + d.z * 3000, 0, 0, tr, bulletFilter); this.fx.tracer(m, new T.Vector3(h.x, h.y, h.z), t[0], t[1], w.id === 'longrifle' ? 0.3 : 0.08); } }
     applyKick(p, seq); this.shake = Math.min(1, this.shake + { shotgun: 0.16, longrifle: 0.2, revolver: 0.12 }[w.id as string]! || 0);
   }
 
@@ -128,7 +129,7 @@ export class Game {
     this.ghostT -= dt; if (this.ghostT > 0) return; this.ghostT = 0.04; let kind: ObjKind | null = null, build = true; const held = this.me.prev, p = this.me;
     if (this.phase === 'build') kind = this.item; else if (this.phase === 'live' && p.alive) { build = false; if ((held & B.G1 && p.gad[0] === 'wall' && p.gadN[0] > 0) || (held & B.G2 && p.gad[1] === 'wall' && p.gadN[1] > 0)) kind = 'snapwall'; else if (held & B.ABILITY && CHARACTERS[p.char].ability.id === 'fabricate' && p.abN > 0) kind = 'crate'; }
     if (!kind) { this.stage.showGhost(null, false); this.ghostWhy = ''; return; } const a = build ? this.ghostSpot(kind) : quickSpot(p, this.world, kind), r = checkPlacement(a, this.ctx(build)); let why = r.ok ? '' : r.why; const mine = this.seats[this.you];
-    if (build && r.ok) { if (mine.budget < OBJECTS[kind].cost) why = 'Not enough budget'; else if (this.count() >= RULES.maxObjects) why = `Limit of ${RULES.maxObjects} objects reached`; }
+    if (build && r.ok) { if (mine.budget < OBJECTS[kind].cost) why = 'Not enough budget'; else if (this.count() >= mine.cap) why = `Limit of ${mine.cap} objects reached`; }
     this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y || (a.y > 60 ? a.y : 0), z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, glass: false, until: 0, phase: 0 }, !why);
   }
   count() { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until) n++; return n; }
@@ -143,39 +144,43 @@ export class Game {
   frame(dt: number, w: number, h: number) {
     if (!this.stage) return; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; const run = this.ready && !this.paused;
     if (run) { this.acc = Math.min(this.acc + dt, 0.12); while (this.acc >= DT) { this.acc -= DT; if (this.ready) this.tick(); else { this.link.step?.(); } } } else if (!this.paused) { this.acc += dt; while (this.acc >= DT) { this.acc -= DT; this.link.step?.(); } }
-    if (!this.me) return; const last = this.snaps[this.snaps.length - 1]?.k ?? 0, delay = this.link.local ? 1 : this.snapEvery * 1.5 + 1.5, want = last - delay; if (!this.paused) this.rk += dt * TICK; const off = want - this.rk; if (Math.abs(off) > 24) this.rk = want; else this.rk += off * Math.min(1, dt * (this.link.local ? 20 : 3));
+    if (!this.me) return; const last = this.snap?.k ?? 0, delay = this.link.local ? 1 : this.snapEvery * 1.5 + 1.5, want = last - delay; if (!this.paused) this.rk += dt * TICK; const off = want - this.rk; if (Math.abs(off) > 24) this.rk = want; else this.rk += off * Math.min(1, dt * (this.link.local ? 20 : 3));
     const a = this.ready ? clamp(this.acc / DT, 0, 1) : 1, p = this.me, q = this.prev, e = this.err; e.multiplyScalar(Math.exp(-dt * 14)); this.dip *= Math.exp(-dt * 9); this.shake *= Math.exp(-dt * 6);
     let x = lerp(q.x, p.x, a) + e.x, y = lerp(eyeOf(q), eyeOf(p), a) + e.y, z = lerp(q.z, p.z, a) + e.z; if (this.step === 0 || Math.abs(y - this.step) > 30 || !p.ground) this.step = y; else this.step += (y - this.step) * Math.min(1, dt * 28); y = this.step - this.dip; // smooths stairs
     const c = this.cam, op = this.rivalAt(), W = weaponOf(p), base = 2 * Math.atan(Math.tan((this.s.fov * Math.PI) / 360) * 0.5625), zoom = W.zoom && p.scope > 0 ? lerp(1, W.zoom, p.scope) : 1, fov = 2 * Math.atan(Math.tan(base / 2) / zoom); this.input.scale = zoom > 1.05 ? (this.s.scopeSens / zoom) : 1;
     const side = clamp(((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 300) * -0.012, -0.02, 0.02) - (p.slideT > 0 ? 0.05 : 0); this.roll += (side - this.roll) * Math.min(1, dt * 9); const sh = this.shake * 0.02, live = p.alive || this.phase === 'build';
     if (this.deadT > 0 && !p.alive) { this.deadT += dt; const k = Math.min(1, this.deadT / 0.7); y = lerp(y, p.y + 18, k * k); const t = op ?? { x: 0, y: 0, z: 0 }; const wy = yawTo(t.x - x, t.z - z), wp = pitchTo(t.x - x, t.y + 40 - y, t.z - z); if (this.deadT > 0.5) { this.input.yaw = wrap(this.input.yaw + wrap(wy - this.input.yaw) * Math.min(1, dt * 4)); this.input.pitch += (wp - this.input.pitch) * Math.min(1, dt * 4); } this.roll = k * 0.35; }
     c.position.set(x, y, z); c.rotation.set(this.input.pitch + p.punchP + (Math.random() - 0.5) * sh, this.input.yaw + p.punchY + (Math.random() - 0.5) * sh, this.roll, 'YXZ'); c.fov = (fov * 180) / Math.PI; c.aspect = w / h; c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fx.setScale(this.r.domElement.height, c.fov); this.snd.listener(x, y, z, this.input.yaw);
-    this.drawRival(op, dt); this.drawDoubles(dt); if (run) this.preview(dt); if (this.input.touch && op) this.assist(op, dt);
+    this.drawRival(op, dt); this.drawDoubles(dt); if (run) this.preview(dt); if (this.input.touch) this.assist(op, dt);
     this.vm.look(this.input.dx, this.input.dy); this.input.dx = this.input.dy = 0; const ents: EntNet[] = this.snap?.en ?? [];
     this.stage.update(dt, this.phase === 'build', this.snap?.zo ?? false, this.snap?.zp ?? [0, 0], ents, c, !!((this.snap?.pr ?? 0) & 1)); this.fx.update(dt, new T.Vector3());
     const cd = Math.ceil(this.left); if ((this.phase === 'count' || (this.phase === 'build' && cd <= 5)) && cd !== this.lastLeft && cd > 0) this.snd.play('tick'); this.lastLeft = cd;
     this.r.autoClear = false; this.r.clear(); this.r.render(this.stage.scene, c);
-    if (live && this.phase !== 'done' && p.alive && !(W.zoom && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1 }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
+    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1 }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
     this.hud.frame(this, dt, op, h);
   }
   private drawRival(op: Rival | null, dt: number) {
-    if (!op) return; const ch = this.seats[1 - this.you]?.char; if (!ch) return;
-    if (this.bodyChar !== ch) { this.body?.dispose(); this.xray?.dispose(); this.bodyChar = ch; this.bodyW = op.weapon; this.body = buildBody(ch, TEAM.foe, op.weapon); this.xray = buildBody(ch, null, op.weapon); const m = new T.MeshBasicMaterial({ color: TEAM.foe, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }); this.xray.root.traverse((o) => { if ((o as T.Mesh).isMesh) { (o as T.Mesh).material = m; o.castShadow = false; o.renderOrder = 8; } }); this.stage.scene.add(this.body.root, this.xray.root); }
-    if (this.bodyW !== op.weapon) { this.bodyW = op.weapon; this.body!.setGun(op.weapon); }
-    if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
+    if (!op) { if (this.body) this.body.root.visible = this.xray!.root.visible = false; return; } const ch = this.seats[1 - this.you]?.char; if (!ch) return;
+    if (this.bodyChar !== ch) { this.body?.dispose(); this.xray?.dispose(); this.bodyChar = ch; this.bodyW = op.weapon + op.fit; this.body = buildBody(ch, TEAM.foe, op.weapon, op.fit); this.xray = buildBody(ch, null, op.weapon, op.fit); const m = new T.MeshBasicMaterial({ color: TEAM.foe, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }); this.xray.root.traverse((o) => { if ((o as T.Mesh).isMesh) { (o as T.Mesh).material = m; o.castShadow = false; o.renderOrder = 8; } }); this.stage.scene.add(this.body.root, this.xray.root); }
+    if (this.bodyW !== op.weapon + op.fit) { this.bodyW = op.weapon + op.fit; this.body!.setGun(op.weapon, op.fit); }
+    this.body!.root.visible = true; if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
   }
   private drawDoubles(dt: number) {
-    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { const w = own ? this.me.weapons[0] : ((this.snap?.op?.weapon as 'smg') ?? 'smg'); d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, w === ('blade' as string) ? 'smg' : w), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
+    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { const w = own ? this.me.weapons[0] : ((this.snap?.op?.weapon as 'smg') ?? 'smg'), fit = own ? this.me.fits[0] : this.snap?.op?.fit; d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, w === ('blade' as string) ? 'smg' : w, w === ('blade' as string) ? undefined : fit), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
       const k = 1 - Math.exp(-dt * 25), jump = Math.hypot(e[3] - d.x, e[5] - d.z) > 100, nx = jump ? e[3] : lerp(d.x, e[3], k), nz = jump ? e[5] : lerp(d.z, e[5], k), v = Math.min(300, Math.hypot(nx - d.x, nz - d.z) / Math.max(dt, 0.001)); d.sp += (v - d.sp) * 0.2; d.x = nx; d.z = nz; d.y = jump ? e[4] : lerp(d.y, e[4], k); d.yaw += wrap(e[6] - d.yaw) * k; d.b.update(dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: 0, vx: -Math.sin(d.yaw) * d.sp, vz: -Math.cos(d.yaw) * d.sp, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0 }); }
     for (const [id, d] of this.doubles) if (!seen.has(id)) { d.b.dispose(); this.doubles.delete(id); }
   }
   /** Touch only: the view turns slower over a visible rival and follows part of their movement. It never snaps. */
-  private assist(op: Rival, dt: number) {
-    const inp = this.input, k = this.s.assist; inp.friction = 1; if (!k || !op.alive || this.phase !== 'live' || !this.me.alive) return; const c = this.cam.position, dx = op.x - c.x, dy = op.y + 48 - 14 * op.duck - c.y, dz = op.z - c.z, d = Math.hypot(dx, dy, dz), ay = wrap(yawTo(dx, dz) - inp.yaw - this.me.punchY), ap = pitchTo(dx, dy, dz) - inp.pitch - this.me.punchP, off = Math.hypot(ay, ap), cone = Math.atan(34 / d) + 0.035;
+  private assist(foe: Rival | null, dt: number) {
+    const inp = this.input, k = this.s.assist; inp.friction = 1; this.wantFire = false; if (!k || this.phase !== 'live' || !this.me.alive) return; const c = this.cam.position;
+    // A double gets the same help as the real rival, so the help never gives a double away
+    const all: { id: number; x: number; y: number; z: number; duck: number }[] = foe?.alive ? [{ ...foe, id: 0 }] : []; for (const e of this.snap?.en ?? []) { const d = this.doubles.get(e[0]); if (d && e[2] !== this.you) all.push({ id: e[0], x: d.x, y: d.y, z: d.z, duck: 0 }); }
+    const miss = (o: { x: number; y: number; z: number }) => Math.hypot(wrap(yawTo(o.x - c.x, o.z - c.z) - inp.yaw), pitchTo(o.x - c.x, o.y + 48 - c.y, o.z - c.z) - inp.pitch), op = all.sort((a, b) => miss(a) - miss(b))[0]; if (!op) { this.on = false; return; } if (op.id !== this.helped) { this.helped = op.id; this.on = false; }
+    const dx = op.x - c.x, dy = op.y + 48 - 14 * op.duck - c.y, dz = op.z - c.z, d = Math.hypot(dx, dy, dz), ay = wrap(yawTo(dx, dz) - inp.yaw - this.me.punchY), ap = pitchTo(dx, dy, dz) - inp.pitch - this.me.punchP, off = Math.hypot(ay, ap), cone = Math.atan(34 / d) + 0.035;
     if (off > cone * 2 || !this.world.sees(c, { x: op.x, y: op.y + 48, z: op.z }) || this.smoked(op)) { this.on = false; return; } const n = 1 - off / (cone * 2); inp.friction = 1 - 0.5 * k * n; const sy = yawTo(dx, dz); if (this.on) { inp.yaw = wrap(inp.yaw + clamp(wrap(sy - this.lastA), -0.05, 0.05) * 0.55 * k * n); inp.yaw = wrap(inp.yaw + ay * Math.min(1, dt * 1.6 * k * n)); inp.pitch += ap * Math.min(1, dt * 1.6 * k * n); } this.lastA = sy; this.on = true;
     if (this.s.autofire) { const ok = off < Math.atan(12 / d); if (ok) this.autoT += dt; else this.autoT = 0; this.wantFire = ok && this.autoT > 0.12; }
   }
-  private on = false; private lastA = 0; private autoT = 0; wantFire = false;
+  private helped = 0; private on = false; private lastA = 0; private autoT = 0; wantFire = false;
   private smoked(o: { x: number; y: number; z: number }) { const c = this.cam.position; for (const e of this.snap?.en ?? []) if (e[1] === 'smoke') { const dx = o.x - c.x, dy = o.y + 40 - c.y, dz = o.z - c.z, t = clamp(((e[3] - c.x) * dx + (e[4] - c.y) * dy + (e[5] - c.z) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); if (Math.hypot(c.x + dx * t - e[3], c.y + dy * t - e[4], c.z + dz * t - e[5]) < 90) return true; } return false; }
   destroy() { clearInterval(this.pinger); this.link.close(); this.stage?.scene.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose?.(); }); this.stage?.sun.shadow.map?.dispose(); }
 }

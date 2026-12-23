@@ -2,11 +2,13 @@ import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SKILLS } from '../shared/bot.ts';
 import { CHARACTERS, CHAR_IDS } from '../shared/characters.ts';
-import { MOVE, type MoveConfig } from '../shared/config.ts';
+import { MATCH_LENGTHS, MOVE, RULES, type MoveConfig } from '../shared/config.ts';
 import { GADGETS, GADGET_IDS } from '../shared/gadgets.ts';
 import { MAPS, MAP_IDS } from '../shared/maps.ts';
 import { BUILD_KINDS } from '../shared/objects.ts';
 import { PRIMARIES, SIDEARMS, WEAPONS, type WeaponId } from '../shared/weapons.ts';
+import { STOCK, validFit, type Fit } from '../shared/attachments.ts';
+import { mountFitPicker } from './attachments.ts';
 import { Sound } from './audio.ts';
 import { CROSS_COLORS, CROSS_PRESETS, crossCode, crossFrom, drawCross, type Cross } from './crosshair.ts';
 import { Game } from './game.ts';
@@ -16,6 +18,7 @@ import { Input } from './input.ts';
 import { LocalLink, SocketLink, type Link } from './link.ts';
 import { buildBody, type Body } from './models.ts';
 import { ACTION_NAMES, isTouch, keyName, loadSettings, saveSettings, type Action } from './settings.ts';
+import { School } from './school.ts';
 import { Stage, type Quality } from './stage.ts';
 
 // Empty: this page has no server. "same": the server that sent the page. Otherwise the server's address.
@@ -23,6 +26,10 @@ const SERVER = document.querySelector<HTMLMetaElement>('meta[name="showdown-serv
 const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
 const s = loadSettings(), touch = isTouch(), snd = new Sound(), input = new Input(canvas, s, touch), hud = new Hud(ui, s, input);
 snd.volume = s.vol;
+// Each weapon remembers its own parts. Anything saved that no longer fits falls back to standard, so the server never refuses the loadout
+if (!s.fits || typeof s.fits !== 'object') s.fits = {};
+const fitOf = (id: WeaponId): Fit => validFit(id, s.fits[id]) ?? STOCK, useFits = () => { s.load = { ...s.load, fit: { primary: fitOf(s.load.primary), side: fitOf(s.load.side) } }; };
+useFits();
 const quality = (): Quality => (s.quality === 'auto' ? (touch || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high') : s.quality);
 let r: T.WebGLRenderer;
 try { r = new T.WebGLRenderer({ canvas, antialias: quality() === 'high' || devicePixelRatio < 2, powerPreference: 'high-performance' }); } catch { h('div', 'sheet', '', ui).append(h('div', 'card small', 'This browser has WebGL switched off, so the game cannot draw. Turn on hardware acceleration and reload.')); throw new Error('no webgl'); }
@@ -34,20 +41,20 @@ let game: Game | null = null, sheet: HTMLElement | null = null, tab: 'bot' | 'fr
 let back: { stage: Stage; body: Body; char: string; map: string } | null = null, cam = new T.PerspectiveCamera(38, 1, 1, 9000), t0 = 0;
 
 // ---------- backdrop: the chosen character standing in the chosen arena ----------
-function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
+function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary, fitOf(s.load.primary)); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
 
 // ---------- menu ----------
 const menu = h('div', 'menu', '', ui);
 function pick<V extends string | number>(label: string, opts: [V, string][], cur: V, on: (v: V) => void) { const f = h('div', 'field'); if (label) h('span', '', label, f); const p = h('div', 'pick', '', f); for (const [v, t] of opts) { const b = h('button', v === cur ? 'on' : '', t, p); b.onclick = () => { snd.start(); snd.play('ui'); on(v); saveSettings(s); draw(); }; } return f; }
 function draw() {
-  backdrop(); menu.replaceChildren(); const L = h('div', 'side', '', menu); h('h1', '', 'Showdown', L); h('p', 'sub', 'One rival. Build the arena, then break it.', L);
+  backdrop(); menu.replaceChildren(); const L = h('div', 'side', '', menu); h('h1', '', 'Showdown', L); h('p', 'sub', 'One rival. Build the arena, then break it.', L); const offer = school.offer(draw); if (offer) L.append(offer);
   const tabs = h('div', 'tabs', '', L); for (const [k, t] of [['bot', 'Against a bot'], ['friend', 'Against a friend']] as const) { const b = h('button', tab === k ? 'on' : '', t, tabs); b.onclick = () => { tab = k; draw(); }; }
-  const maps = pick('Arena', MAP_IDS.map((m) => [m, MAPS[m]().name] as [string, string]), s.map, (v) => { s.map = v; }), rounds = pick('Match', [[3, 'First to 2'], [5, 'To 3'], [7, 'To 4'], [13, 'To 7']], s.rounds, (v) => { s.rounds = v; });
+  const maps = pick('Arena', MAP_IDS.map((m) => [m, MAPS[m]().name] as [string, string]), s.map, (v) => { s.map = v; }), rounds = pick('Match', MATCH_LENGTHS.map((n, i) => [n, `${i ? 'To' : 'First to'} ${Math.ceil(n / 2)}`] as [number, string]), s.rounds, (v) => { s.rounds = v; });
   if (tab === 'bot') { L.append(pick('Rival', SKILLS.map((k, i) => [i, k.name] as [number, string]), s.skill, (v) => { s.skill = v; })); h('div', 'note', SKILLS[s.skill].text, L); L.append(maps, rounds); const g = h('button', 'go', 'Play', L); g.id = 'play'; g.onclick = () => begin(new LocalLink({ map: s.map, rounds: s.rounds, skill: s.skill, name: s.name, char: s.char, load: s.load })); }
   else if (!ONLINE) { h('p', '', 'Matches against a friend need the game server, which this page does not have. Play a bot here, or open the game from the server’s own address.', L); }
-  else { const n = h('div', 'field', '', L); h('span', '', 'Your name', n); const nm = h('input', 'txt', '', n) as HTMLInputElement; nm.maxLength = 16; nm.value = s.name; nm.onchange = () => { s.name = nm.value.trim() || 'Player'; saveSettings(s); }; L.append(maps, rounds); const host = h('button', 'go', 'Create match', L); host.id = 'host'; host.onclick = () => begin(new SocketLink(WS, { code: '', map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); const j = h('div', 'row', '', L), code = h('input', 'txt', '', j) as HTMLInputElement; code.placeholder = 'Match code'; code.maxLength = 5; code.id = 'code'; code.value = new URLSearchParams(location.search).get('join') ?? ''; const go = h('button', 'go alt', 'Join', j); go.id = 'join'; go.onclick = () => { if (code.value.trim()) begin(new SocketLink(WS, { code: code.value.trim().toUpperCase(), map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); else code.focus(); }; }
-  const k = h('div', 'links', '', L); for (const [t, f] of [['Loadout', loadout], ['Crosshair', crosshair], ['Settings', settings], ['How to play', help]] as const) h('button', '', t, k).onclick = () => { snd.start(); snd.play('ui'); f(); };
-  const R = h('div', 'roster', '', menu), c = CHARACTERS[s.char], b = h('div', 'bio fade', '', R), hd = h('h2', '', c.name, b); h('small', '', c.role, hd); const p1 = h('p', '', '', b); h('b', '', c.passive.name, p1); p1.append(`  ${c.passive.text}`); const p2 = h('p', '', '', b); h('b', '', c.ability.name, p2); p2.append(`  ${c.ability.text}`);
+  else { const n = h('div', 'field', '', L); h('span', '', 'Your name', n); const nm = h('input', 'txt', '', n) as HTMLInputElement; nm.maxLength = 16; nm.value = s.name; nm.onchange = () => { s.name = nm.value.trim() || 'Player'; saveSettings(s); }; L.append(maps, rounds); const host = h('button', 'go', 'Create match', L); host.id = 'host'; host.onclick = () => begin(new SocketLink(WS, { touch, code: '', map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); const j = h('div', 'row', '', L), code = h('input', 'txt', '', j) as HTMLInputElement; code.placeholder = 'Match code'; code.maxLength = 5; code.id = 'code'; code.value = new URLSearchParams(location.search).get('join') ?? ''; const go = h('button', 'go alt', 'Join', j); go.id = 'join'; go.onclick = () => { if (code.value.trim()) begin(new SocketLink(WS, { touch, code: code.value.trim().toUpperCase(), map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); else code.focus(); }; }
+  const k = h('div', 'links', '', L); for (const [t, f] of [['Loadout', loadout], ['Crosshair', crosshair], ['Settings', settings], ['Training', () => school.open()]] as const) h('button', '', t, k).onclick = () => { snd.start(); snd.play('ui'); f(); };
+  const R = h('div', 'roster', '', menu), c = CHARACTERS[s.char], b = h('div', 'bio fade', '', R), hd = h('h2', '', c.name, b); h('small', '', c.role, hd); const p1 = h('p', '', '', b); h('b', '', c.passive.name, p1); p1.append(`  ${c.passive.text}`); const p2 = h('p', '', '', b); h('b', '', c.ability.name, p2); p2.append(`  ${c.ability.text}`); const p3 = h('p', '', '', b); h('b', '', c.ultimate.name, p3); p3.append(`  ${c.ultimate.text}`);
   const row = h('div', 'chars', '', R); for (const id of CHAR_IDS) { const e = h('button', id === s.char ? 'on' : '', CHARACTERS[id].name, row); e.style.background = `#${CHARACTERS[id].color.toString(16).padStart(6, '0')}`; e.onclick = () => { snd.start(); snd.play('ui'); s.char = id; saveSettings(s); draw(); }; }
 }
 
@@ -57,10 +64,12 @@ function close() { sheet?.remove(); sheet = null; }
 function resume() { close(); if (game) { game.paused = false; input.active = true; input.lock(); } }
 function head(c: HTMLElement, t: string, done: () => void, label = 'Done') { const d = h('div', 'head', '', c); h('h2', '', t, d); const b = h('button', 'go alt', label, d); b.style.cssText = 'padding:9px 18px;font-size:24px'; b.onclick = done; b.id = 'done'; }
 function loadout() {
-  const c = open(), live = game; head(c, 'Loadout', () => { if (live) { live.link.send({ t: 'load', l: s.load }); resume(); } else { close(); back!.char = ''; draw(); } });
-  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = gunPicture(id); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); snd.play('draw'); saveSettings(s); loadout(); }; } };
+  const top = sheet?.dataset.is === 'loadout' ? sheet.firstElementChild!.scrollTop : 0, c = open(), live = game; head(c, 'Loadout', () => { if (live) { live.link.send({ t: 'load', l: s.load }); resume(); } else { close(); back!.char = ''; draw(); } });
+  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = gunPicture(id, fitOf(id)); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); useFits(); snd.play('draw'); saveSettings(s); loadout(); }; }
+    mountFitPicker(f, cur, () => fitOf(cur), (n) => { s.fits = { ...s.fits, [cur]: n }; useFits(); saveSettings(s); snd.start(); snd.play('ui'); (g.querySelector('.on img') as HTMLImageElement).src = gunPicture(cur, n); }, gunPicture); };
   wep('Primary', PRIMARIES, s.load.primary, (w) => { s.load = { ...s.load, primary: w }; }); wep('Sidearm', SIDEARMS, s.load.side, (w) => { s.load = { ...s.load, side: w }; });
   const f = h('div', '', '', c); h('h3', '', 'Gadgets, choose two', f); const g = h('div', 'opts', '', f); for (const id of GADGET_IDS) { const d = GADGETS[id], i = s.load.gad.indexOf(id), e = h('button', `opt${i >= 0 ? ' on' : ''}`, '', g); h('b', '', `${d.name}${i >= 0 ? ` (${i + 1})` : ''}`, e); h('span', '', `${d.text} ${d.charges > 1 ? `${d.charges} charges.` : 'One charge.'}`, e); h('span', '', `Counter: ${d.counter}`, e).style.color = '#a83322'; e.onclick = () => { if (i < 0) s.load = { ...s.load, gad: [s.load.gad[1], id] }; saveSettings(s); snd.play('ui'); loadout(); }; }
+  sheet!.dataset.is = 'loadout'; c.scrollTop = top;
 }
 function settings() {
   const c = open(); head(c, 'Settings', () => (game ? pause() : (close(), draw()))); const g = h('div', 'setgrid', '', c);
@@ -86,10 +95,11 @@ function help() {
   const sec = (t: string, ...ps: string[]) => { const d = h('div', '', '', g); h('h3', '', t, d); for (const p of ps) h('p', '', p, d); };
   sec('A round', 'You get 30 seconds to place cover on your own half, then you fight. What you build stays for later rounds until somebody breaks it.', 'With 50 seconds left the zone in the centre opens. Hold it alone for five seconds to win. After time runs out, standing outside it costs health.');
   sec('Building', touch ? 'Pick a piece, look at the floor, tap Place. Green can be placed. Red tells you why not.' : `Keys 1 to 7 or the wheel pick a piece. Click places it, ${keyName(k.turn)} rotates, right-click removes. Green can be placed. Red tells you why not.`, 'No piece can close a route or shut anyone in. The game checks every placement.');
-  sec('Moving', touch ? 'Left thumb moves, and pushing it all the way sprints. Drag on the right to look.' : `WASD to move, ${keyName(k.sprint)} to sprint, ${keyName(k.crouch)} to crouch. Crouch while sprinting to slide.`, 'Tap the opposite direction to stop dead: most weapons are only accurate when you stand still.', 'Hold jump to keep hopping. In the air, turn and strafe the same way without pressing forward to gain speed.');
-  sec('Fighting', touch ? 'Dragging from the Fire button also aims.' : `Left mouse fires, right mouse scopes the Longbow, ${keyName(k.reload)} reloads. 1, 2 and 3 switch weapons.`, 'Heavy rounds go through crates and thin metal. Everything placed can be destroyed.', touch ? 'Hold a gadget to preview it, let go to use it.' : `${keyName(k.g1)} and ${keyName(k.g2)} use gadgets, ${keyName(k.ability)} your ability. Hold to preview, let go to use.`);
+  sec('Moving', touch ? 'Left thumb moves. Push it all the way to sprint, or only halfway to walk without a sound. Drag on the right to look.' : `WASD to move, ${keyName(k.sprint)} to sprint, ${keyName(k.walk)} to walk without a sound, ${keyName(k.crouch)} to crouch. Crouch while sprinting to slide.`, 'Tap the opposite direction to stop dead: most weapons are only accurate when you stand still.', 'Hold jump to keep hopping. In the air, turn and strafe the same way without pressing forward to gain speed.');
+  sec('Fighting', touch ? 'Dragging from the Fire button also aims.' : `Left mouse fires, right mouse aims a weapon with a sight, ${keyName(k.reload)} reloads. 1, 2 and 3 switch weapons.`, 'Heavy rounds go through crates and thin metal. Everything placed can be destroyed.', touch ? 'Hold a gadget to preview it, let go to use it.' : `${keyName(k.g1)} and ${keyName(k.g2)} use gadgets, ${keyName(k.ability)} your ability. Hold to preview, let go to use.`, `Your ultimate${touch ? '' : ` (${keyName(k.ult)})`} is ready after ${RULES.ultRounds} rounds, win or lose. Your rival hears it coming just before it starts.`);
 }
-function pause() { if (!game) return; game.paused = game.link.local; const c = open(true); h('h2', '', game.link.local ? 'Paused' : 'Menu', c); const b = (t: string, f: () => void, a = '') => (h('button', `go ${a}`, t, c).onclick = f); b('Resume', resume); if (game.phase === 'build') b('Loadout', loadout, 'alt'); b('Crosshair', crosshair, 'alt'); b('Settings', settings, 'alt'); b('How to play', help, 'alt'); if (game.link.local) b('Tune movement', tune, 'alt'); b('Leave match', leave, 'alt'); }
+const school = new School({ ui, s, input, snd, hud, save: () => saveSettings(s), begin, leave, resume, open, close, head, loadout, settings, game: () => game });
+function pause() { if (!game) return; if (school.on) { school.pause(); return; } game.paused = game.link.local; const c = open(true); h('h2', '', game.link.local ? 'Paused' : 'Menu', c); const b = (t: string, f: () => void, a = '') => (h('button', `go ${a}`, t, c).onclick = f); b('Resume', resume); if (game.phase === 'build') b('Loadout', loadout, 'alt'); b('Crosshair', crosshair, 'alt'); b('Settings', settings, 'alt'); b('How to play', help, 'alt'); if (game.link.local) b('Tune movement', tune, 'alt'); b('Leave match', leave, 'alt'); }
 /** Live movement tuning for bot matches. */
 function tune() {
   const c = open(); head(c, 'Tune movement', () => pause()); h('p', '', 'Changes apply at once in this bot match. Copy the values to keep them.', c); const g = h('div', 'setgrid', '', c);
@@ -100,7 +110,7 @@ let shown = false;
 function results(g: Game) {
   if (shown) return; shown = true; setTimeout(() => {
     if (game !== g) return; const c = open(true), a = g.seats[g.you], b = g.seats[1 - g.you], won = a.score > b.score; const t = h('h2', '', won ? 'You win the match' : 'Match lost', c); t.style.color = won ? 'var(--teal)' : 'var(--coral)'; h('p', '', `${a.name} ${a.score}, ${b?.name ?? 'Rival'} ${b?.score ?? 0}`, c).style.fontSize = '22px'; if (g.link.local) { const m = (g.link as LocalLink).match, st = m.seats.map((q) => q.stats), T2 = h('table', 'res', '', c); const row = (...x: string[]) => { const tr = h('tr', '', '', T2); x.forEach((v, i) => h(i && T2.childElementCount > 1 ? 'td' : i ? 'th' : 'td', '', v, tr)); }; row('', 'You', 'Rival'); row('Damage', ...st.map((q) => String(q.damage))); row('Accuracy', ...st.map((q) => `${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}%`)); row('Headshots', ...st.map((q) => String(q.heads))); }
-    const again = h('button', 'go', 'Rematch', c); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; h('button', 'go alt', 'Main menu', c).onclick = leave;
+    const again = h('button', 'go', 'Rematch', c); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; school.results(c); h('button', 'go alt', 'Main menu', c).onclick = leave;
   }, 900);
 }
 
@@ -110,14 +120,14 @@ function wait(t: string) { const c = open(true); h('h2', '', t, c); if (game && 
 hud.onWait = wait; hud.onFail = (t) => { const c = open(true); h('h2', '', 'Match ended', c); h('p', '', t, c); h('button', 'go', 'Main menu', c).onclick = leave; };
 hud.onBegin = () => { const g = game!; if (g.seats.length < 2) { const c = open(true); h('h2', '', 'Waiting for your rival', c); h('p', '', 'Send this link, or read out the code.', c); const u = `${location.origin}${location.pathname}?join=${g.code}`; h('div', 'txt', u, c); h('div', '', g.code, c).style.cssText = 'font:900 64px/1 var(--disp);color:var(--coral);letter-spacing:.06em'; const b = h('button', 'go', 'Copy link', c); b.onclick = () => navigator.clipboard?.writeText(u).then(() => { b.textContent = 'Copied'; }, () => {}); h('button', 'go alt', 'Cancel', c).onclick = leave; } else { shown = false; close(); input.active = true; if (!touch && !input.locked) input.lock(); } };
 hud.onBuild = () => { if (shown) { shown = false; resume(); } }; hud.onDone = (g) => results(g); hud.onPause = pause; hud.onLoad = () => { if (game?.phase === 'build') loadout(); };
-function leave() { game?.destroy(); game = null; hud.end(); input.active = false; input.unlock(); close(); menu.classList.remove('hide'); draw(); }
+function leave() { school.reset(); game?.destroy(); game = null; hud.end(); input.active = false; input.unlock(); close(); menu.classList.remove('hide'); draw(); }
 input.onLockLost = () => { if (game && !sheet) pause(); };
 input.onAction = (a) => {
   const g = game; if (!g || sheet) return true; const b = g.phase === 'build';
   if (a === 'place') { if (b) g.place(); return b; } if (a === 'remove') { if (b) g.remove(); return b; }
   if (a === 'wheel+' || a === 'wheel-') { const d = a === 'wheel+' ? 1 : -1; if (b) g.cycle(d); else input.slot = ((g.me?.slot ?? 0) + d + 3) % 3; return true; }
   if (a.startsWith('item')) { const i = +a.slice(4) - 1; if (b && BUILD_KINDS[i]) { g.item = BUILD_KINDS[i]; snd.play('ui'); hud.item(g); } return b; }
-  if (a === 'turn') { if (b) { g.rot++; snd.play('ui'); } return true; } if (a === 'reload') return b; if (a === 'load') { if (b) loadout(); return true; } if (a === 'ready') { if (b) g.link.send({ t: 'ready' }); return true; } return false;
+  if (a === 'turn') { if (b) { g.rot++; snd.play('ui'); } return true; } if (a === 'reload') return b; if (a === 'load') { if (b || school.free) loadout(); return true; } if (a === 'ready') { if (b) g.link.send({ t: 'ready' }); return true; } return false;
 };
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && game && !input.locked) { if (sheet) { if (sheet.querySelector('#done')) (sheet.querySelector('#done') as HTMLElement).click(); } else pause(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && game?.link.local && !sheet) pause(); });
@@ -125,11 +135,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && gam
 // ---------- loop ----------
 let last = performance.now(), hold = false;
 function render(now: number) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now; if (game?.stage) { game.frame(dt, W, H); return; } if (!back || game) return; t0 += dt;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; if (game?.stage) { game.frame(dt, W, H); if (game) school.frame(game, dt); return; } if (!back || game) return; t0 += dt;
   const a = -0.5 + Math.sin(t0 * 0.12) * 0.22, z = back.stage.map.zone, off = 128; cam.aspect = W / H; cam.setViewOffset(W, H, -W * 0.075, 0, W, H); cam.position.set(z.x + Math.sin(a) * off, 58, z.z + Math.cos(a) * off + 30); cam.lookAt(z.x, 40, z.z + 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   back.body.update(dt, { x: z.x, y: 0, z: z.z, yaw: Math.PI - 0.35, pitch: -0.12 + Math.sin(t0) * 0.02, vx: 0, vz: 0, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0 }); back.stage.update(dt, false, false, [0, 0], [], cam, false); r.autoClear = true; r.render(back.stage.scene, cam);
 }
 r.setAnimationLoop((n) => { if (!hold) render(n); });
 draw();
 // Hooks for automated checks
-(window as any).__sd = { get game() { return game; }, input, s, hold: (v: boolean) => { hold = v; last = performance.now(); }, step: (ms: number, n = 1) => { for (let i = 0; i < n; i++) render(last + ms); }, hud, snd };
+(window as any).__sd = { get game() { return game; }, input, s, hold: (v: boolean) => { hold = v; last = performance.now(); }, step: (ms: number, n = 1) => { for (let i = 0; i < n; i++) render(last + ms); }, hud, snd, school };

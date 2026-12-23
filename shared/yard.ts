@@ -5,9 +5,9 @@ import { Draft, MAPS, type MapDef } from './maps.ts';
 /** Where things are, so lessons do not repeat coordinates. x runs along the lanes, start at the low end. */
 export const YARD = {
   id: 'yard',
-  course: { z: -530, start: -840, wall: -192, beam: 70 }, // first steps: a wall to jump, a beam to crouch under
-  hop: { z: -265, start: -840 }, // long and empty
-  slide: { z: -5, start: -840, beams: [-350, 50, 450] },
+  course: { z: -550, start: -840, wall: -192, beam: 70 }, // first steps: a wall to jump, a beam to crouch under
+  hop: { z: -260, start: -840 }, // long and empty
+  slide: { z: 20, start: -840, beams: [-350, 50, 450] },
   range: { z: 430, start: -500 },
   screen: { x: 158, z0: 110, z1: 330 }, // blocks the view in one part of the range
   ledge: { x0: 300, x1: 500, z: 590, h: 96 }, // too high for any jump
@@ -16,10 +16,10 @@ export const YARD = {
 function yard(): MapDef {
   const d = new Draft(), hx = 900, hz = 640, Y = YARD;
   d.shell(hx, hz, 208); d.both = false;
-  for (const z of [-420, -120, 100]) d.box(-hx, z, 790, z + 10, 0, 150);
-  d.box(Y.course.wall - 8, -hz, Y.course.wall + 8, -420, 0, 42, 'concrete');
-  d.box(Y.course.beam - 10, -hz, Y.course.beam + 10, -420, 62, 150, 'metal');
-  for (const x of Y.slide.beams) d.box(x - 12, -110, x + 12, 100, 60, 150, 'metal');
+  for (const z of [-460, -70, 100]) d.box(-hx, z, 790, z + 10, 0, 150);
+  d.box(Y.course.wall - 8, -hz, Y.course.wall + 8, -460, 0, 42, 'concrete');
+  d.box(Y.course.beam - 10, -hz, Y.course.beam + 10, -460, 62, 150, 'metal');
+  for (const x of Y.slide.beams) d.box(x - 12, -60, x + 12, 100, 60, 150, 'metal');
   d.box(Y.screen.x - 8, Y.screen.z0, Y.screen.x + 8, Y.screen.z1, 0, 130, 'metal');
   d.box(Y.ledge.x0, 540, Y.ledge.x1, hz, 0, Y.ledge.h, 'concrete');
   return {

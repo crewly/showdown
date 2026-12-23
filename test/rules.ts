@@ -1,6 +1,7 @@
 // Checks on the rules that make the game fair. Run with: npm test
 import assert from 'node:assert/strict';
 import { DT, HULL, MOVE, RULES } from '../shared/config.ts';
+import type { CharId } from '../shared/characters.ts';
 import { Match } from '../shared/match.ts';
 import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
 import { rng } from '../shared/math.ts';
@@ -76,4 +77,31 @@ test('sending commands faster than real time gains nothing', () => {
   const m = live('kiln'); m.left = 0; m.step(); m.left = 0; m.step(); const [a, b] = m.seats; let sa = 0, sb = 0; a.ps.z = b.ps.z = 0; a.ps.x = -700; b.ps.x = 700; const x0 = a.ps.x, x1 = b.ps.x;
   for (let i = 0; i < 20; i++) { for (let k = 0; k < 4; k++) m.message(a, { t: 'c', c: [cmd(++sa, B.FWD, -Math.PI / 2)] }); m.message(b, { t: 'c', c: [cmd(++sb, B.FWD, Math.PI / 2)] }); m.step(); } assert.ok(Math.abs(a.ps.x - x0) < Math.abs(b.ps.x - x1) + 80, `${a.ps.x - x0} against ${b.ps.x - x1}`);
   assert.ok(a.queue.length <= 64, 'extra commands do not pile up');
+});
+test('a slide does not turn into free speed, and walking is silent', () => {
+  const p = fresh(), e = env(flat()); run(p, e, 80, () => [B.FWD | B.SPRINT]); const sprint = speed(p);
+  run(p, e, 12, () => [B.FWD | B.SPRINT | B.CROUCH]); assert.ok(speed(p) > sprint + 10, 'the slide itself is fast');
+  run(p, e, 300, () => [B.FWD | B.SPRINT | B.JUMP]); assert.ok(speed(p) < sprint + 5, `kept ${speed(p)} from ${sprint}`);
+  const q = fresh(), o = newOut(); let steps = 0; for (let i = 0; i < 300; i++) { o.stepped = false; stepPlayer(q, cmd(i, B.FWD | B.WALK), e, o); if (o.stepped) steps++; }
+  assert.equal(steps, 0); assert.ok(speed(q) > 100 && speed(q) < 135, `walks at ${speed(q)}`);
+});
+const fight = (map: string, char: CharId = 'mason') => { const m = new Match({ map, rounds: 7, seed: 1 }); m.join('a', char, silent); m.join('b', 'mason', silent); m.begin(); while (m.phase !== 'live') { m.left = Math.min(m.left, 0.05); m.step(); } return m; };
+test('two killing shots in the same tick are a draw', () => {
+  for (let k = 0; k < 6; k++) {
+    const m = fight('kiln'), [a, b] = m.seats; for (let i = 0; i < k; i++) m.step();
+    Object.assign(a.ps, { x: -60, z: -200, y: 0.05, hp: 1 }); Object.assign(b.ps, { x: 20, z: -200, y: 0.05, hp: 1 }); a.hist = []; b.hist = [];
+    for (const s of m.seats) { s.queue = []; s.credit = 4; m.message(s, { t: 'c', c: [cmd(s.ack + 1, 0, s.id ? Math.PI / 2 : -Math.PI / 2), cmd(s.ack + 2, B.FIRE, s.id ? Math.PI / 2 : -Math.PI / 2)].map((c) => ({ ...c, v: m.tick })) }); }
+    m.step(); m.step(); assert.deepEqual([a.ps.alive, b.ps.alive], [false, false], `offset ${k}`); assert.equal(m.history.at(-1)?.win, -1);
+  }
+});
+test('a hidden rival is not sent, and ultimates wait for their warning', () => {
+  const m = fight('kiln'), [a, b] = m.seats; for (let i = 0; i < 40; i++) m.step();
+  Object.assign(a.ps, { x: -600, z: -380 }); Object.assign(b.ps, { x: 600, z: 380 }); for (let i = 0; i < 40; i++) m.step(); assert.equal(m.rival(a), null, 'behind walls');
+  Object.assign(a.ps, { x: -60, z: -200 }); Object.assign(b.ps, { x: 20, z: -200 }); m.step(); assert.ok(m.rival(a), 'in plain view');
+  for (const char of ['mason', 'haze', 'wisp', 'iris', 'vex'] as const) {
+    const n = fight('kiln', char), s = n.seats[0]; s.ps.x = -470; s.ps.z = -230; n.message(s, { t: 'c', c: [cmd(s.ack + 1, B.ULT)] }); n.step(); assert.equal(s.ps.ultT, 0, 'not charged yet');
+    s.ult = s.ps.ult = 3; n.message(s, { t: 'c', c: [cmd(s.ack + 1, 0), cmd(s.ack + 2, B.ULT)] }); n.step(); n.step(); assert.equal(s.ult, 0, char); assert.ok(s.ps.ultT > 0);
+    const before = n.ents.length + n.objects.size; for (let i = 0; i < 40; i++) n.step(); assert.equal(n.ents.length + n.objects.size, before, 'nothing before the warning ends'); for (let i = 0; i < 20; i++) n.step();
+    if (char !== 'iris' && char !== 'vex') assert.ok(n.ents.length + n.objects.size > before, char); assert.equal(n.nav.audit([]), null);
+  }
 });

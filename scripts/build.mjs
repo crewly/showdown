@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 mkdirSync('dist', { recursive: true });
 const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none' });
 const code = js.outputFiles[0].text.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
-const html = readFileSync('client/index.html', 'utf8').replace('<!--STYLE-->', () => `<style>${readFileSync('client/style.css', 'utf8')}</style>`).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
+const html = readFileSync('client/index.html', 'utf8').replace('<!--STYLE-->', () => `<style>${readFileSync('client/style.css', 'utf8')}${readFileSync('client/school.css', 'utf8')}</style>`).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
 writeFileSync('dist/showdown.html', html);
 // The same page for a static host such as GitHub Pages. Set SHOWDOWN_SERVER to the online server's address to switch online play on.
 const server = process.env.SHOWDOWN_SERVER ?? '';

@@ -3,7 +3,7 @@ import { B } from '../shared/player.ts';
 import { clamp, wrap } from '../shared/math.ts';
 import type { Settings, Action } from './settings.ts';
 
-const BITS: Partial<Record<Action, number>> = { fwd: B.FWD, back: B.BACK, left: B.LEFT, right: B.RIGHT, jump: B.JUMP, crouch: B.CROUCH, sprint: B.SPRINT, reload: B.RELOAD, ability: B.ABILITY, g1: B.G1, g2: B.G2 };
+const BITS: Partial<Record<Action, number>> = { fwd: B.FWD, back: B.BACK, left: B.LEFT, right: B.RIGHT, jump: B.JUMP, crouch: B.CROUCH, sprint: B.SPRINT, reload: B.RELOAD, ability: B.ABILITY, ult: B.ULT, walk: B.WALK, g1: B.G1, g2: B.G2 };
 export class Input {
   yaw = 0; pitch = 0; dx = 0; dy = 0; slot = -1; active = false; scale = 1; friction = 1; onAction: (a: Action | 'place' | 'remove' | `item${number}` | 'wheel+' | 'wheel-') => boolean = () => false; onLockLost = () => {}; locked = false; touch: boolean;
   private keys = new Set<Action>(); private mouse = 0; private tap = 0; private stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }; private looks = new Map<number, { x: number; y: number }>(); private tbits = 0; private crouchOn = false; private noLock = false; private off: (() => void)[] = [];
@@ -35,6 +35,6 @@ export class Input {
   unlock() { this.locked = false; if (document.pointerLockElement) document.exitPointerLock(); this.release(); }
   release() { this.keys.clear(); this.mouse = this.tap = this.tbits = 0; this.stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }; this.looks.clear(); document.querySelectorAll('.tb.on').forEach((e) => e.classList.remove('on')); }
   /** Buttons for this tick. A quick tap between two ticks still counts for one. */
-  bits(): number { let b = this.mouse | this.tbits | this.tap; this.tap = 0; for (const a of this.keys) b |= BITS[a] ?? 0; const s = this.stick; if (s.id >= 0) { const l = Math.hypot(s.dx, s.dy); if (l > 0.22) { const a = Math.round(Math.atan2(s.dx, -s.dy) / (Math.PI / 4)); b |= [B.FWD, B.FWD | B.RIGHT, B.RIGHT, B.BACK | B.RIGHT, B.BACK][Math.abs(a)] ?? 0; if (a < 0 && Math.abs(a) < 4) b = (b & ~B.RIGHT) | B.LEFT; if (l > 0.92 && Math.abs(a) <= 1) b |= B.SPRINT; } } if (!this.active) return 0; return b; }
+  bits(): number { let b = this.mouse | this.tbits | this.tap; this.tap = 0; for (const a of this.keys) b |= BITS[a] ?? 0; const s = this.stick; if (s.id >= 0) { const l = Math.hypot(s.dx, s.dy); if (l > 0.22) { const a = Math.round(Math.atan2(s.dx, -s.dy) / (Math.PI / 4)); b |= [B.FWD, B.FWD | B.RIGHT, B.RIGHT, B.BACK | B.RIGHT, B.BACK][Math.abs(a)] ?? 0; if (a < 0 && Math.abs(a) < 4) b = (b & ~B.RIGHT) | B.LEFT; if (l > 0.92 && Math.abs(a) <= 1) b |= B.SPRINT; else if (l < 0.6) b |= B.WALK; } } if (!this.active) return 0; return b; }
   destroy() { for (const f of this.off) f(); this.unlock(); }
 }

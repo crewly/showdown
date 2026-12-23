@@ -1,12 +1,12 @@
 // Every lesson. Names, texts, costs and numbers come from the game's own tables, so a balance change needs
 // no edit here, and a gadget, weapon or ability without its own lesson still gets a simple one.
-import { ABILITY_LESSONS, PASSIVE_LESSONS } from './lessons-characters.ts';
+import { ABILITY_LESSONS, PASSIVE_LESSONS, ULTIMATE_LESSONS } from './lessons-characters.ts';
 import { GADGET_LESSONS } from './lessons-gadgets.ts';
 import { CHARACTERS, CHAR_IDS } from './characters.ts';
+import { OPTICS, STOCK } from './attachments.ts';
 import { MOVE, RULES } from './config.ts';
 import { EAST, harass, watch, WEST, type Drill, type Lesson, type Spot, type Step } from './drill.ts';
 import { GADGETS, GADGET_IDS, type GadgetId } from './gadgets.ts';
-import { dist2 } from './math.ts';
 import { OBJECTS } from './objects.ts';
 import { B, weaponOf } from './player.ts';
 import { PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
@@ -18,7 +18,7 @@ export const goTo = (say: string, m: Spot, extra: Partial<Step> = {}): Step => (
 const dead = (d: Drill) => d.killed;
 
 const basics: Lesson = {
-  id: 'basics', name: 'First steps', line: 'Move, jump, shoot and use a gadget.', map: Y.id, from: { x: Y.course.start, z: Y.course.z, yaw: 0 },
+  id: 'basics', name: 'First steps', line: 'Move, jump, shoot and use a gadget.', map: Y.id, from: { x: Y.course.start, z: Y.course.z, yaw: EAST + 0.95 },
   steps: [
     { say: 'Move the mouse to look around. Face the gold marker.', touch: 'Drag on the right side of the screen to look around. Face the gold marker.', start: (d) => { d.mark = { x: -620, z: Y.course.z }; }, done: (d) => d.off({ x: -620, y: 50, z: Y.course.z }) < 0.16 },
     goTo('Walk to it with {move}.', { x: -620, z: Y.course.z }),
@@ -36,7 +36,7 @@ const basics: Lesson = {
 // ---------- movement ----------
 const fast = (d: Drill) => d.speed / d.full;
 const opposes = (d: Drill, vx: number, vz: number) => { // is the player pushing against this velocity?
-  const p = d.p, f = (d.held(B.FWD) ? 1 : 0) - (d.held(B.BACK) ? 1 : 0), r = (d.held(B.RIGHT) ? 1 : 0) - (d.held(B.LEFT) ? 1 : 0), s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+  const p = d.p, f = (d.holds(B.FWD) ? 1 : 0) - (d.holds(B.BACK) ? 1 : 0), r = (d.holds(B.RIGHT) ? 1 : 0) - (d.holds(B.LEFT) ? 1 : 0), s = Math.sin(p.yaw), c = Math.cos(p.yaw);
   return (-s * f + c * r) * vx + (-c * f - s * r) * vz < -20;
 };
 /** Watches for a clean stop: from a run to still, by pushing the other way. */
@@ -60,7 +60,7 @@ const slide: Lesson = {
   id: 'slide', name: 'Slide', line: 'Go low without slowing down.', map: Y.id, from: slideFrom, load: { primary: 'smg' },
   steps: [
     { say: 'Sprint at the beam, then press {crouch} to slide under it.', start: (d) => { d.mark = { x: Y.slide.beams[0] + 90, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.slid = d.tick; if (d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') > 30) { d.back2(slideFrom); d.retry('That was a crouch. Reach full speed first, then press it late.'); } }, done: (d) => d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') <= 30 },
-    { say: 'Slide again, then {jump} before it ends. You keep the speed.', start: (d) => { d.mark = { x: Y.slide.beams[1] - 100, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.at = d.tick; }, done: (d) => !d.p.ground && d.p.vy > 100 && d.get('at') > 0 && d.tick - d.get('at') < 3 },
+    { say: 'Slide again, then {jump} before it ends to carry on at full speed.', start: (d) => { d.mark = { x: Y.slide.beams[1] - 100, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.at = d.tick; }, done: (d) => !d.p.ground && d.p.vy > 100 && d.get('at') > 0 && d.tick - d.get('at') < 3 },
   ],
 };
 const hopFrom = { x: Y.hop.start, z: Y.hop.z, yaw: EAST };
@@ -71,7 +71,7 @@ const hop: Lesson = {
   id: 'hop', name: 'Bunny hop', line: 'Chain jumps, and gain speed in the air.', map: Y.id, from: hopFrom, slot: 2,
   steps: [
     { say: MOVE.autoBhop ? 'Run forward and hold {jump}. Hop four times without touching down in between.' : 'Run forward and press {jump} just as you land. Do it four times in a row.', tick: (d) => { laneEnd(d); const up = !d.p.ground; if (up && !d.get('was')) d.add('chain'); d.mem.was = +up; if (up) d.mem.air = d.tick; else if (d.tick - d.get('air') > 8) d.mem.chain = 0; }, done: (d) => d.get('chain') / 4 },
-    { say: 'Keep hopping, but let go of {fwd}. Hold {left} and turn left smoothly, then {right} and turn right.', touch: 'Keep Jump held. Push your left thumb straight left while you turn left smoothly, then straight right while you turn right.', why: 'In the air, forward does nothing. Moving and turning the same way adds speed.', tick: (d) => { laneEnd(d); if (!d.p.ground && d.p.slideT <= 0 && !d.held(B.FWD)) { const g = d.speed - d.get('v'); if (g > 0 && g < 8 && d.get('v') > MOVE.maxSpeed * 0.6) d.add('gain', g); } d.mem.v = d.speed; }, done: (d) => d.get('gain') / 40, meter: (d) => ({ label: `${Math.round(d.speed)} speed`, value: d.speed / MOVE.bhopMaxSpeed, good: d.speed > MOVE.maxSpeed }) },
+    { say: 'Keep hopping, but let go of {fwd}. Hold {left} and turn left smoothly, then {right} and turn right.', touch: 'Keep Jump held. Push your left thumb straight left while you turn left smoothly, then straight right while you turn right.', why: 'In the air, forward does nothing. Moving and turning the same way adds speed.', tick: (d) => { laneEnd(d); if (!d.p.ground && d.p.slideT <= 0 && !d.holds(B.FWD)) { const g = d.speed - d.get('v'); if (g > 0 && g < 8 && d.get('v') > MOVE.maxSpeed * 0.6) d.add('gain', g); } d.mem.v = d.speed; }, done: (d) => d.get('gain') / 40, meter: (d) => ({ label: `${Math.round(d.speed)} speed`, value: d.speed / MOVE.bhopMaxSpeed, good: d.speed > MOVE.maxSpeed }) },
     { say: 'Swap sides on every hop and get faster than any sprint.', touch: 'Swap sides on every hop and get faster than any sprint.', tick: (d) => { laneEnd(d); if (d.p.slideT > 0) d.mem.slid = d.tick + 200; }, done: (d) => (d.tick < d.get('slid') || d.speed < MOVE.maxSpeed ? 0 : Math.min(1, (d.speed - MOVE.maxSpeed) / (hopGoal() - MOVE.maxSpeed))), meter: (d) => ({ label: `${Math.round(d.speed)} of ${hopGoal()}`, value: d.speed / hopGoal(), good: d.speed >= hopGoal() }) },
   ],
 };
@@ -79,7 +79,7 @@ const sneakFrom = { x: -420, z: Y.hop.z, yaw: EAST }, guard = { x: 130, z: Y.hop
 const quiet: Lesson = {
   id: 'quiet', name: 'Stay unheard', line: 'Get behind a rival who is listening.', map: Y.id, from: sneakFrom, slot: 2,
   steps: [
-    { say: 'This rival is listening. Hold {crouch} and creep up behind them.', why: 'Walking can be heard from far off, and sprinting from further still.', start: (d) => { d.back2(sneakFrom); d.rivalAt(guard); d.mark = { x: guard.x - 60, z: guard.z }; }, tick: (d) => { if (d.heard) d.retry('They heard you.'); }, done: (d) => d.near(d.mark!, 34) },
+    { say: 'This rival is listening. Hold {walk} to walk quietly, and get right behind them.', touch: 'This rival is listening. Push your left thumb only halfway to walk quietly, and get right behind them.', why: 'Running can be heard from far off, and sprinting from further still. Crouching is silent too, but slower.', start: (d) => { d.back2(sneakFrom); d.rivalAt(guard); d.mark = { x: guard.x - 60, z: guard.z }; }, tick: (d) => { if (d.heard) d.retry('They heard you.'); }, done: (d) => d.near(d.mark!, 34) },
     { say: `Strike from behind with {fire}. ${WEAPONS.blade.name}: ${WEAPONS.blade.blurb.toLowerCase()}`, done: dead },
   ],
 };
@@ -104,26 +104,20 @@ const cover: Lesson = {
     { say: `A ${OBJECTS.wall.name.toLowerCase()} stops this gun. Break it down, or go around.`, why: 'Everything that players place can be destroyed.', start: (d) => { d.clear(); d.rivalAt({ x: -60, z: R.z, yaw: WEST }); d.piece(1, 'wall', -120, R.z); }, done: dead },
   ],
 };
-const zoneFrom = { x: -210, z: 40, yaw: EAST };
+const parts: Lesson = {
+  id: 'parts', name: 'Sights and barrels', line: 'Aim down a sight, and fit parts to your gun.', map: Y.id, from: A, load: { primary: 'carbine', fit: { primary: ['dot', 'std'], side: STOCK } },
+  steps: [
+    { say: 'This gun has a sight fitted. Hold {alt} to aim down it.', touch: 'This gun has a sight fitted. Tap {alt} to aim down it.', why: OPTICS.dot.text, done: (d) => d.p.scope >= 1 },
+    { say: 'Take down the far target while you aim down the sight.', why: 'You choose sights and barrels under each weapon in the loadout. Every part gives something and costs something.', start: (d) => d.rivalAt({ x: R.start + 700, z: R.z, yaw: WEST }), tick: (d) => { if (d.killed && d.p.scope < 0.9) d.retry('Good hit. Now do it through the sight.'); }, done: (d) => d.killed && d.p.scope >= 0.9 },
+  ],
+};
+const zoneFrom = { x: -380, z: 60, yaw: EAST };
 const zone: Lesson = {
-  id: 'zone', name: 'Take the zone', line: 'Win a round without a kill.', map: 'kiln', from: { x: -520, z: 0, yaw: EAST }, clock: true, load: { primary: 'smg' },
+  id: 'zone', name: 'Take the zone', line: 'Win a round without a kill.', map: 'kiln', from: zoneFrom, clock: true, load: { primary: 'smg' },
   steps: [
     { say: `The centre opens with ${RULES.zoneOpensAt} seconds left. Stand in it alone for ${RULES.zoneHold} seconds.`, start: (d) => { d.hold = RULES.zoneOpensAt; d.zone = [0, 0]; d.rivalAt({ x: 730, z: 0, yaw: WEST }); d.mark = { x: 0, z: 0 }; }, done: (d) => (d.won === 0 ? 1 : Math.min(0.99, d.zone[0] / RULES.zoneHold)) },
     { say: 'With both of you inside, nobody scores. Clear them out, then hold it.', start: (d) => { d.back2(zoneFrom); d.zone = [0, 0]; d.rivalAt({ x: 70, z: -20, yaw: WEST }, harass); d.mark = { x: 0, z: 0 }; }, tick: (d) => { if (d.killed) { d.rivalAt({ x: 730, z: 0, yaw: WEST }); } }, done: (d) => (d.won === 0 ? 1 : Math.min(0.99, d.zone[0] / RULES.zoneHold)) },
-    { say: 'Time is up. Outside the zone you now lose health. Get in!', start: (d) => { d.hold = 0; d.back2({ x: -500, z: 0, yaw: EAST }); d.rivalAt({ x: 40, z: 0, yaw: WEST }); d.p.hp = 80; d.mark = { x: 0, z: 0 }; }, tick: (d) => { d.zone = [0, 0]; if (d.inZone(d.p)) d.add('in'); d.foe1.ps.hp = 100; }, done: (d) => d.get('in') / 60 },
-  ],
-};
-
-// ---------- building ----------
-const mine = (d: Drill) => [...d.objects.values()].filter((o) => o.owner === 0);
-const build: Lesson = {
-  id: 'build', name: 'Build your side', line: 'Place, turn and remove cover before a round.', map: 'kiln', from: { x: -500, z: 200, yaw: EAST }, build: true,
-  steps: [
-    { say: 'Pick a piece with {items}, look at open floor and place it with {place}.', why: 'Green fits. Red does not, and the reason shows above the pieces.', done: (d) => mine(d).length > 0 },
-    { say: 'Turn the next piece with {turn}, then place it at a different angle.', done: (d) => { const l = mine(d), a = l[0]?.rot ?? 0; return l.some((o) => (o.rot - a) % 12 !== 0); } },
-    { say: 'Now go to the red stripes on the floor and try to build there.', why: 'Stripes keep doors, ramps and the centre open, so nobody can be walled in.', start: (d) => { d.mark = { x: -584, z: 40 }; }, done: (d) => d.ev('deny').length > 0 && dist2(d.p.x, d.p.z, -584, 40) < 330 },
-    { say: 'Aim at one of your own pieces and take it back with {remove}. You get the money back.', start: (d) => { if (!mine(d).length) { d.piece(0, 'crate', -420, 240); } }, done: (d) => d.ev('objx').some((e) => !e.broke) },
-    { say: 'Done building? Press {ready}. When both players are ready, the round starts early.', why: `Pieces stay for later rounds until someone breaks them. You can have ${RULES.maxObjects} at once.`, done: (d) => d.me.ready },
+    { say: 'Time is up. Outside the zone you now lose health. Get in!', start: (d) => { d.hold = 0; d.back2(zoneFrom); d.rivalAt({ x: 40, z: 0, yaw: WEST }); d.p.hp = 80; d.mark = { x: 0, z: 0 }; }, tick: (d) => { d.zone = [0, 0]; if (d.inZone(d.p)) d.add('in'); d.foe1.ps.hp = 100; }, done: (d) => d.get('in') / 60 },
   ],
 };
 
@@ -149,7 +143,8 @@ function gadget(id: GadgetId): Lesson {
 function character(id: (typeof CHAR_IDS)[number]): Lesson {
   const c = CHARACTERS[id], own = ABILITY_LESSONS[c.ability.id] ?? [{ say: `Use ${c.ability.name} with {ability}. ${c.ability.text}`, start: (d: Drill) => d.rivalAt({ x: 100, z: R.z, yaw: WEST }, watch), done: (d: Drill) => d.p.abN < c.ability.charges }];
   const passive = Object.keys(c.mods).flatMap((m) => PASSIVE_LESSONS[m]?.(c) ?? []);
-  return { id: `char:${id}`, name: c.name, line: `${c.ability.name}. ${c.ability.text}`, map: Y.id, from: A, char: id, load: { primary: 'carbine' }, steps: [...own, ...passive] };
+  const u = c.ultimate, ult = (ULTIMATE_LESSONS[id]?.(c) ?? [{ say: `Use ${u.name} with {ult}. ${u.text}`, done: (d: Drill) => d.p.ultT > 0 }]);
+  return { id: `char:${id}`, name: c.name, line: `${c.ability.name}. ${c.ability.text}`, map: Y.id, from: A, char: id, ult: true, load: { primary: 'carbine' }, steps: [...own, ...passive, ...ult] };
 }
 const range: Lesson = { id: 'range', name: 'Practice range', line: 'Try any character, weapon or gadget for as long as you like.', map: Y.id, from: A, free: true, steps: [] };
 
@@ -159,8 +154,8 @@ export interface Group { id: string; name: string; text: string; lessons: (Lesso
 export const GROUPS: Group[] = [
   { id: 'start', name: 'Start here', text: 'Three minutes, then your first match. Everything else can wait.', lessons: [basics, FIRST] },
   { id: 'move', name: 'Movement', text: 'What separates good players from new ones.', lessons: [stop, slide, hop, quiet] },
-  { id: 'fight', name: 'Fighting', text: 'Building, bullets and the capture zone.', lessons: [build, zone, recoil, cover] },
-  { id: 'char', name: 'Characters', text: 'Each has a passive that is always on and an ability.', lessons: CHAR_IDS.map(character) },
+  { id: 'fight', name: 'Fighting', text: 'Bullets, cover and the capture zone.', lessons: [zone, recoil, cover, parts] },
+  { id: 'char', name: 'Characters', text: 'Each has a passive that is always on, an ability and an ultimate.', lessons: CHAR_IDS.map(character) },
   { id: 'gad', name: 'Gadgets', text: 'You carry two. Learn to use each one and to beat it.', lessons: GADGET_IDS.map(gadget) },
   { id: 'gun', name: 'Weapons', text: 'One primary, one sidearm and the blade.', lessons: [...PRIMARIES, ...SIDEARMS, 'blade' as WeaponId].map(gun) },
 ];

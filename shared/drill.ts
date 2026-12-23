@@ -8,7 +8,8 @@ import { clamp, dirFrom, dist2, pitchTo, wrap, yawTo, type V3 } from './math.ts'
 import { OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { B, currentSpread, eyeOf, weaponOf, type Cmd } from './player.ts';
 import type { ClientMsg, Ev, Loadout, Rival, ServerMsg } from './protocol.ts';
-import { spreadOf, WEAPONS } from './weapons.ts';
+import { fitted } from './attachments.ts';
+import { spreadOf } from './weapons.ts';
 
 export const EAST = -Math.PI / 2, WEST = Math.PI / 2; // looking towards +x and -x
 export interface Spot { x: number; z: number; y?: number; yaw?: number }
@@ -32,6 +33,7 @@ export interface Lesson {
   build?: boolean; // runs in the build phase
   clock?: boolean; // show the round clock
   free?: boolean; // no steps: the range
+  ult?: boolean; // keeps the player's ultimate charged
   steps: Step[];
 }
 
@@ -43,7 +45,7 @@ class Partner implements Brain {
       const y = yawTo(a.at.x - p.x, a.at.z - p.z), u = pitchTo(a.at.x - p.x, a.at.y - eyeOf(p), a.at.z - p.z);
       this.yaw = wrap(this.yaw + clamp(wrap(y - this.yaw), -0.12, 0.12)); this.pitch += clamp(u - this.pitch, -0.08, 0.08);
     }
-    return { s: ++this.seq, b: a.b ?? 0, y: this.yaw, p: this.pitch, v: m.tick, w: a.slot ?? p.slot };
+    return { s: ++this.seq, b: d.t < 0.7 && !d.lesson.free ? (a.b ?? 0) & ~B.FIRE : m.tick < 40 ? 0 : a.b ?? 0, y: this.yaw, p: this.pitch, v: m.tick, w: a.slot ?? p.slot };
   }
   hear() { this.heard = true; } hurt() {} phase() {}
 }
@@ -83,6 +85,8 @@ export class Drill extends Match {
     this.note = ''; this.tries = 0; this.i++;
     if (this.i >= this.lesson.steps.length) { this.state = 'end'; this.mark = null; } else { this.mark = null; this.enter(); }
   }
+  /** Leaves this step undone. A step that ends somewhere takes the player there, so the next one makes sense. */
+  skip() { if (this.mark && this.p.alive) this.back2({ yaw: EAST, ...this.mark }); this.next(); }
   override step() {
     this.left = this.lesson.build ? RULES.buildTime : this.hold;
     super.step(); this.upkeep();
@@ -91,13 +95,14 @@ export class Drill extends Match {
     if (this.state === 'good') { if ((this.rest -= DT) <= 0) this.next(); return; }
     const s = this.step1!; if (!this.p.alive) return;
     s.tick?.(this); const r = s.done(this); this.progress = Math.max(0, Math.min(1, Number(r)));
-    if (r === true || r === 1) { this.state = 'good'; this.progress = 1; this.note = ''; this.rest = 0.8; }
+    if (this.progress >= 1) { this.state = 'good'; this.progress = 1; this.note = ''; this.rest = 0.8; }
   }
   /** Endless ammunition and charges, and nobody stays down. */
   private upkeep() {
     for (const s of this.seats) {
-      const p = s.ps; p.weapons.forEach((w, i) => { p.reserve[i] = WEAPONS[w].reserve; });
+      const p = s.ps; p.weapons.forEach((w, i) => { p.reserve[i] = fitted(w, p.fits[i]).reserve; });
       p.gad.forEach((g, i) => { if (p.gadN[i] <= 0 && p.gadCd[i] <= 0 && !this.mine(s, 'beacon')) p.gadN[i] = GADGETS[g].charges; });
+      if (s === this.me && (this.lesson.ult || this.lesson.free) && p.ultT <= 0) s.ult = p.ult = RULES.ultRounds;
       if (p.abN <= 0) p.abCd = Math.min(p.abCd, 1.5);
     }
     if (!this.p.alive) { if ((this.downT += DT) > 1.6) { this.downT = 0; this.revive(this.me, this.lesson.from); if (!this.lesson.free) this.retry('You went down. Try again.'); } }
@@ -140,7 +145,7 @@ export class Drill extends Match {
   get speed() { return Math.hypot(this.p.vx, this.p.vz); }
   get full() { return MOVE.maxSpeed * weaponOf(this.p).speed; } // running speed with this weapon out
   get heard() { return this.partner.heard; } set heard(v: boolean) { this.partner.heard = v; }
-  held(b: number) { return (this.p.prev & b) !== 0; }
+  holds(b: number) { return (this.p.prev & b) !== 0; }
   near(a: Spot, r = 48) { return dist2(this.p.x, this.p.z, a.x, a.z) < r && Math.abs(this.p.y - (a.y ?? 0)) < 40; }
   has(k: Parameters<Match['mine']>[1], o = 0) { return this.ents.find((e) => e.o === o && e.k === k); }
   ev<K extends Ev['k']>(k: K): Extract<Ev, { k: K }>[] { return this.evs.filter((e) => e.k === k) as Extract<Ev, { k: K }>[]; }

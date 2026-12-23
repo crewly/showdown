@@ -103,7 +103,7 @@ export class Stage {
     for (let i = 0; i < 46; i++) { const a = (i / 46) * 6.283 + r() * 0.1, d2 = 1300 + r() * 1500, w = 90 + r() * 260, h = 200 + r() * 330, g = new T.BoxGeometry(w, h, 90 + r() * 200); g.rotateY(-a + r() * 0.4); g.translate(Math.cos(a) * d2, h / 2 - 40, Math.sin(a) * d2); far.push(g); if (r() < 0.4) { const c = kiln ? new T.CylinderGeometry(20, 34, 520, 14) : new T.BoxGeometry(18, 620, 18); c.translate(Math.cos(a) * d2 * 0.94, 250, Math.sin(a) * d2 * 0.94); far.push(c); if (!kiln) { const j = new T.BoxGeometry(360, 14, 14); j.rotateY(r() * 3); j.translate(Math.cos(a) * d2 * 0.94, 540, Math.sin(a) * d2 * 0.94); far.push(j); } } }
     for (const g of far) { g.deleteAttribute('uv'); }
     this.root.add(new T.Mesh(mergeGeometries(far.map((g) => g.index ? g.toNonIndexed() : g)), new T.MeshStandardMaterial({ color: new T.Color(L.wall).lerp(new T.Color(L.haze), 0.45), roughness: 1 })));
-    const ground = new T.Mesh(new T.CircleGeometry(4800, 40), new T.MeshStandardMaterial({ color: L.floor, roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -30; this.root.add(ground);
+    const ground = new T.Mesh(new T.CircleGeometry(4800, 40), new T.MeshStandardMaterial({ color: L.floor, roughness: 1, depthWrite: false })); ground.renderOrder = -1; ground.rotation.x = -Math.PI / 2; ground.position.y = -30; this.root.add(ground);
   }
   private markers() {
     const z = this.map.zone, R = RULES.zoneRadius, ring = new T.Mesh(new T.RingGeometry(R - 5, R, 72), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(z.x, z.y + 0.7, z.z);

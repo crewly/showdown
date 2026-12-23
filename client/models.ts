@@ -1,7 +1,9 @@
 // Weapons and characters, built from simple shapes. The same gun model is used in first and third person.
 import * as T from 'three';
 import { CHARACTERS, type CharId } from '../shared/characters.ts';
+import type { Fit } from '../shared/attachments.ts';
 import type { WeaponId } from '../shared/weapons.ts';
+import { buildFitted } from './attachments.ts';
 
 const mats = new Map<string, T.MeshStandardMaterial>();
 export function paint(color: number, rough = 0.6, metal = 0, glow = 0): T.MeshStandardMaterial {
@@ -9,7 +11,7 @@ export function paint(color: number, rough = 0.6, metal = 0, glow = 0): T.MeshSt
   if (!m) { m = new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal }); if (glow) { m.emissive.setHex(color); m.emissiveIntensity = glow; } mats.set(k, m); }
   return m;
 }
-const STEEL = () => zone('metal', paint(0x7d8890, 0.32, 0.6)), DARK = () => zone('dark', paint(0x2a2f33, 0.5, 0.35)), LIGHT = () => zone('metal', paint(0xd2d8d8, 0.25, 0.7)), GRIP = () => zone('grip', paint(0x2c2a29, 0.85));
+export const STEEL = () => zone('metal', paint(0x7d8890, 0.32, 0.6)), DARK = () => zone('dark', paint(0x2a2f33, 0.5, 0.35)), LIGHT = () => zone('metal', paint(0xd2d8d8, 0.25, 0.7)), GRIP = () => zone('grip', paint(0x2c2a29, 0.85));
 
 /** A box with softened edges, so light catches the corners. */
 function bevel(w: number, h: number, d: number, b = 0.12): T.BufferGeometry {
@@ -22,9 +24,9 @@ function bevel(w: number, h: number, d: number, b = 0.12): T.BufferGeometry {
 function add(p: T.Object3D, g: T.BufferGeometry, m: T.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0): T.Mesh {
   const o = new T.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; p.add(o); return o;
 }
-const box = (p: T.Object3D, m: T.Material, w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, b = 0.12) => add(p, bevel(w, h, d, b), m, x, y, z, rx);
-const tube = (p: T.Object3D, m: T.Material, r: number, l: number, x = 0, y = 0, z = 0, r2 = r, seg = 14) => add(p, new T.CylinderGeometry(r2, r, l, seg), m, x, y, z, -Math.PI / 2);
-const group = (p: T.Object3D, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.position.set(x, y, z); p.add(g); return g; };
+export const box = (p: T.Object3D, m: T.Material, w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, b = 0.12) => add(p, bevel(w, h, d, b), m, x, y, z, rx);
+export const tube = (p: T.Object3D, m: T.Material, r: number, l: number, x = 0, y = 0, z = 0, r2 = r, seg = 14) => add(p, new T.CylinderGeometry(r2, r, l, seg), m, x, y, z, -Math.PI / 2);
+export const group = (p: T.Object3D, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.position.set(x, y, z); p.add(g); return g; };
 
 /** What a surface is for, so a skin knows what to repaint. Unmarked is the gun's main surface; 'keep' is never repainted. */
 export function zone<M extends T.Material>(k: 'metal' | 'dark' | 'grip' | 'keep', m: M): M { m.name = k; return m; }
@@ -54,6 +56,7 @@ function guard(p: T.Object3D, m: T.Material, f0: number, f1: number, y0: number,
 export interface Gun { root: T.Group; muzzle: T.Object3D; parts: Record<string, T.Object3D>; hand: [number, number, number]; off: [number, number, number] | null; pose: [number, number, number];
   mount: [number, number]; // height and z of the surface a sight sits on
   bore: { y: number; z: number; r: number; end: number }; // where the barrel leaves the body, how thick it is and where it ends
+  aim?: [number, number, number]; // the point to look through, when a sight is fitted
 }
 
 /**
@@ -164,11 +167,11 @@ export function buildGun(id: WeaponId): Gun {
   return { root, muzzle, parts, hand: [0, hand[1] * k, -hand[0] * k], off: off && [off[0], off[1] * k, -off[2] * k], pose, mount: [mount[1] * k, -mount[0] * k], bore: { z: -bore[0] * k, y: bore[1] * k, r: bore[2] * k, end: -bore[3] * k } };
 }
 
-export interface Body { root: T.Group; update(dt: number, s: BodyState): void; setGun(w: WeaponId): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void }
+export interface Body { root: T.Group; update(dt: number, s: BodyState): void; setGun(w: WeaponId, fit?: Fit): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void }
 export interface BodyState { x: number; y: number; z: number; yaw: number; pitch: number; vx: number; vz: number; duck: number; ground: boolean; slide: boolean; dead: number; fallX: number; fallZ: number }
 
 /** A figure whose head, trunk and legs line up with the hit shapes in shared/hit.ts. */
-export function buildBody(char: CharId, rim: number | null, weapon: WeaponId): Body {
+export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fit?: Fit): Body {
   const c = CHARACTERS[char].color, root = new T.Group(), owned: T.Material[] = [];
   const edge = (m: T.MeshStandardMaterial) => {
     if (rim === null) return m;
@@ -189,7 +192,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId): B
   if (char === 'haze') { add(head, new T.SphereGeometry(7.8, 16, 12, 0, 6.3, 0, 1.75), pants, 0, 0.2, 1.4, 0.42); for (const s of [-1, 1]) add(torso, new T.CapsuleGeometry(2.6, 10, 4, 10), pad, s * 3.6, 14, 8.4); }
   if (char === 'wisp') { for (const s of [-1, 1]) add(head, new T.ConeGeometry(2, 6.5, 4), suit, s * 4, 7, 0.6, 0, 0, -s * 0.35); add(head, new T.SphereGeometry(6.7, 16, 10, 3.6, 2.2, 0.7, 1.4), paint(0xf7f3ea, 0.35), 0, 0, -0.3); }
   const legs = [-1, 1].map((s) => { const th = group(hips, s * 4.2, 0, 0); add(th, new T.CapsuleGeometry(3.7, 9.5, 4, 10), pants, 0, -8, 0); const sh = group(th, 0, -16, 0); add(sh, new T.CapsuleGeometry(3, 9, 4, 10), pants, 0, -6.5, 0); box(sh, pad, 5, 5, 2, 0, -1, -3, 0, 0.8); const ft = group(sh, 0, -14.5, 0); box(ft, skin, 5, 3.4, 10, 0, 0.2, -1.8, 0, 0.9); return { th, sh, ft }; });
-  const hold = group(torso, 5.5, 17, -9); let gun = buildGun(weapon), kick = 0;
+  const hold = group(torso, 5.5, 17, -9); let gun = buildFitted(weapon, fit), kick = 0;
   const arms = [1, -1].map((s) => { const g = group(torso, s * 9.5, 20, 0), up = new T.Mesh(new T.CapsuleGeometry(2.5, 9, 4, 8), suit), lo = new T.Mesh(new T.CapsuleGeometry(2.2, 8.5, 4, 8), skin); up.castShadow = lo.castShadow = true; g.add(up, lo); return { g, up, lo }; });
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), up = V(0, 1, 0), tmp = V(), tmp2 = V();
   const mount = () => { hold.clear(); gun.root.scale.setScalar(1.12); gun.root.traverse((o) => { o.castShadow = true; }); hold.add(gun.root); };
@@ -198,7 +201,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId): B
   const limb = (m: T.Mesh, a: T.Vector3, b: T.Vector3) => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(up, tmp2.copy(b).sub(a).normalize()); };
   return {
     root,
-    setGun(w) { gun = buildGun(w); mount(); },
+    setGun(w, f) { gun = buildFitted(w, f); mount(); },
     muzzle: (o) => gun.muzzle.getWorldPosition(o),
     dispose() { root.removeFromParent(); for (const m of owned) m.dispose(); },
     update(dt, s) {

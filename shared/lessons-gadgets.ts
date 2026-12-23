@@ -15,7 +15,7 @@ export const GADGET_LESSONS: Partial<Record<GadgetId, Def>> = {
     { say: 'Now the rival has one. Shoot it down.', why: `Counter: ${G.wall.counter}`, start: (d) => { d.clear(); d.back2(A); d.rivalAt({ x: -90, z: Z, yaw: WEST }); d.piece(1, 'snapwall', -160, Z); }, done: (d) => d.ev('objx').some((e) => e.broke) },
   ] },
   smoke: { steps: [
-    { say: 'Aim at the gold marker, then press and release {g1} to throw smoke there.', why: G.smoke.text, start: (d) => { d.mark = { x: -100, z: Z }; d.rivalAt({ x: 300, z: Z, yaw: WEST }, watch); }, done: (d) => d.ents.some((e) => e.k === 'smoke' && e.o === 0 && e.clock > 0.4 && dist2(e.x, e.z, -100, Z) < SMOKE_R * 1.8) },
+    { say: 'Aim at the gold marker, then press and release {g1} to throw smoke there.', why: G.smoke.text, start: (d) => { d.mark = { x: 0, z: Z }; d.rivalAt({ x: 420, z: Z, yaw: WEST }, watch); }, done: (d) => d.ents.some((e) => e.k === 'smoke' && e.o === 0 && e.clock > 0.4 && dist2(e.x, e.z, 0, Z) < SMOKE_R * 1.8) },
     { say: 'The rival is hiding in smoke. Shoot into it.', why: `Counter: ${G.smoke.counter}`, start: (d) => { d.clear(); d.back2(A); d.rivalAt({ x: -120, z: Z, yaw: WEST }); d.gadget('smoke', -120, Z, 50); }, done: (d) => d.killed },
   ] },
   breach: { steps: [
