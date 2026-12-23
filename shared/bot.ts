@@ -47,7 +47,7 @@ export class Bot implements Brain {
   private mood: Mood = 'build'; private moodT = 0;
   private track: { x: number; y: number; z: number; vx: number; vz: number; duck: number; vis: boolean; t: number }[] = [];
   private known: { x: number; y: number; z: number; t: number; sure: number } | null = null; // last idea of where the rival is
-  private saw = 0; private visible = false; private aimHead = false; private fooled = 0;
+  private saw = 0; private visible = false; private aimHead = false; private headOnly = false; private covered = false; private fooled = 0;
   private path: number[] = []; private pi = 0; private goal = -1; private pathV = -1; private repath = 0;
   private strafe = 1; private strafeT = 0; private peekT = 0; private burst = 0; private rest = 0; private held = 0; private pressT = 0;
   private gadT = 0; private stuck = 0; private lx = 0; private lz = 0; private jumpT = 0; private lane = new Float32Array(16);
@@ -125,7 +125,8 @@ export class Bot implements Brain {
         const s = this.r(0, 60) + (kind === 'slit' || kind === 'steps' ? (open ? 200 : 0) - Math.abs(d - 420) * 0.4
           : kind === 'barrier' ? (open ? 90 : 0) - Math.abs(d - 260) * 0.3
           : kind === 'wall' ? (open ? 120 : 0) - Math.abs(d - 350) * 0.2 - lane * 0.2
-          : -lane * 0.5 - Math.abs(d - 300) * 0.2); // bars and drums belong where people pass
+          : kind === 'drum' ? -lane * 0.5 - Math.abs(Math.abs(x) - 110) * 0.8 // by the middle, where the rival arrives and this bot doesn't wait
+          : -lane * 0.5 - Math.abs(d - 300) * 0.2); // bars belong where people pass
         if (s > bs) { bs = s; best = n; }
       }
       if (best < 0) continue;
@@ -173,7 +174,10 @@ export class Bot implements Brain {
       const head = { x: f.x, y: eyeOf(f), z: f.z }, body = { x: f.x, y: f.y + 34 - 10 * f.duck, z: f.z };
       const d = dist3(eye, head), off = Math.abs(wrap(yawTo(f.x - p.x, f.z - p.z) - this.yaw));
       if (off < 55 * DEG || (d < 130 && off < 95 * DEG)) {
-        vis = m.world.sees(eye, head) || m.world.sees(eye, body);
+        const whole = m.world.sees(eye, body);
+        vis = whole || m.world.sees(eye, head);
+        // Behind a gun slit or a barrier only the head shows, and the cover works both ways
+        this.headOnly = vis && !whole; this.covered = vis && !m.world.sees(head, { x: p.x, y: p.y + 34 - 10 * p.duck, z: p.z });
         if (vis && m.smoked(eye, body) && d > m.smokeSight(me)) vis = false;
       }
       if (m.tick < foe.revealed) this.known = { x: f.x, y: f.y, z: f.z, t: this.now, sure: 0.95 };
@@ -335,7 +339,7 @@ export class Bot implements Brain {
       // Works from what it saw a moment ago, carried forward by the speed it saw
       const lead = sk.react * (0.55 + 0.4 * sk.sense), flight = w.id === 'ricochet' ? dist / (w.disc ?? DISC).speed : 0;
       const tx = seen.x + seen.vx * (lead + flight), tz = seen.z + seen.vz * (lead + flight);
-      const headish = w.id === 'revolver' || w.id === 'carbine' || w.id === 'pistol' ? this.aimHead : w.id === 'longrifle' ? this.aimHead && sk.sense > 0.9 : false;
+      const headish = this.headOnly || (w.id === 'revolver' || w.id === 'carbine' || w.id === 'pistol' ? this.aimHead : w.id === 'longrifle' ? this.aimHead && sk.sense > 0.9 : false);
       const ty = seen.y + (headish ? 64 - 19 * seen.duck : 44 - 16 * seen.duck);
       const yaw = yawTo(tx - p.x, tz - p.z), pitch = pitchTo(tx - p.x, ty - eye.y, tz - p.z);
       this.look(yaw, pitch, 1);
@@ -345,7 +349,7 @@ export class Bot implements Brain {
       if (w.id === 'blade') shoot = dist < 78;
       if (w.zoom && w.id !== 'longrifle') { if (dist > (st.still ? 380 : 520)) b |= B.ALT; }
       else if (w.zoom) { if (dist > 200) b |= B.ALT; shoot = shoot && (p.scope >= 1 || dist < 90); }
-    } else if (k && fresh < 2 && sk.sense > 0.5 && w.id !== 'blade' && w.id !== 'ricochet' && p.ammo[p.slot] > 0 && (drum = this.drumBy(m, p, eye, k))) {
+    } else if (k && fresh < 1.1 && sk.sense > 0.5 && w.id !== 'blade' && w.id !== 'ricochet' && p.ammo[p.slot] > 0 && (drum = this.drumBy(m, p, eye, k))) {
       const yaw = yawTo(drum.x - p.x, drum.z - p.z), pitch = pitchTo(drum.x - p.x, drum.y - eye.y, drum.z - p.z);
       this.look(yaw, pitch, 0.9); shoot = Math.hypot(wrap(yaw - this.yaw), pitch - this.pitch) * dist < 12;
     } else if (k && fresh < 5 && (fresh < 2.5 || dist < 500)) {
@@ -381,7 +385,9 @@ export class Bot implements Brain {
       if (this.strafeT <= 0) { this.strafe = this.rand() < 0.72 ? -this.strafe : this.strafe; this.strafeT = this.r(0.22, 0.62) * (1.5 - sk.move * 0.5); }
       const dx = (k.x - p.x) / (dist || 1), dz = (k.z - p.z) / (dist || 1);
       const about = p.next < 0.16 && shoot; // about to shoot
-      if (st.still && dist > 170 && (about || (w.auto && this.burst > 0 && shoot))) { b |= this.brake(me); if (w.auto && this.burst > 2 && dist > 450 && this.rand() < 0.7) b |= B.CROUCH; }
+      const dug = this.visible && this.covered && sk.sense > 0.5 && w.id !== 'shotgun' && w.id !== 'blade' && dist > 200 && !urgent; // good cover: keep it
+      if (dug) b |= this.brake(me);
+      else if (st.still && dist > 170 && (about || (w.auto && this.burst > 0 && shoot))) { b |= this.brake(me); if (w.auto && this.burst > 2 && dist > 450 && this.rand() < 0.7) b |= B.CROUCH; }
       else if (dist > wantFar || !this.visible) b |= this.walk(m, me, nav.nearest(k.x, k.y, k.z), 40) | (dist > wantFar + 250 && !this.visible ? B.SPRINT : 0);
       else {
         const in_ = dist < wantNear ? -0.8 : dist > (wantNear + wantFar) / 2 ? 0.45 : 0;

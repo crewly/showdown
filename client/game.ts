@@ -156,7 +156,7 @@ export class Game {
   count(k?: ObjKind) { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until && (!k || o.kind === k)) n++; return n; }
   place() {
     if (this.phase !== 'build') return; if (this.hover) { this.pickUp(this.hover); return; } if (!this.item || !this.spot || this.hud.over) return;
-    if (!this.ghostOk) { this.hud.toast(this.ghostWhy || 'Not here'); this.snd.play('deny'); return; }
+    if (!this.ghostOk) { if (this.phase !== 'build') this.hud.toast(this.ghostWhy || 'Not here'); this.snd.play('deny'); return; }
     this.link.send({ t: 'place', ...this.ask(this.item) }); if (this.input.touch) { this.item = null; this.spot = null; this.hud.item(this); }
   }
   /** Mouse: takes back the piece under the cursor, or puts away the one in hand. Touch: puts it away. */

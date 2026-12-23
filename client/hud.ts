@@ -63,7 +63,7 @@ export class Hud {
   item(g: Game) { this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', !!g.cannot(k)); }); }
   phase(g: Game) {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
-    for (const [key, t] of [['Click', 'place or pick up'], [`${keyName(k.turn)} or wheel`, 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { const l = h('div', '', '', E.keys); h('kbd', '', key, l); l.append(` ${t}`); }
+    for (const [key, t] of [['Click', 'place or move'], [`${keyName(k.turn)} or wheel`, 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { const l = h('div', '', '', E.keys); h('kbd', '', key, l); l.append(` ${t}`); }
     if (b) this.onBuild();
     if (b) this.banner(g.ot ? 'Overtime' : `Round ${g.round}`, g.ot ? 'The arena is empty again. Build for the last round' : 'Build your side of the arena', g.ot ? 3 : 1.8); if (g.phase === 'count') this.banner(`Round ${g.round}`, g.ot ? 'Overtime. Winner takes the match' : `First to ${Math.ceil(g.rounds / 2)}`, 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
     for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); this.knob.classList.toggle('hide', b);

@@ -37,9 +37,9 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
     const t = c.world.trace(px, top, pz, px, -8, pz, 0, 0, tr, bare);
     if (t.solid) return no('Overlaps something', y);
     if (t.t >= 1 || t.ny < 0.99) return no('Needs level ground', y);
-    if (i === 0) y = Math.round(t.y); else if (Math.abs(t.y - y) > 1) return no('Not fully supported', y);
+    if (i === 0) y = Math.round(t.y); else if (Math.abs(t.y - y) > 1) return no(c.building ? 'Too close to a wall or ledge' : 'Not fully supported', y);
   }
-  if (c.building) { if (!c.nav.isFloor(x, y, z)) return no('Not on top of walls', y); }
+  if (c.building) { if (!c.nav.isFloor(x, y, z)) return no('Has to stand on the floor', y); }
   else if (Math.hypot(x - c.from.x, z - c.from.z) > RULES.reach || Math.abs(y - c.from.y) > 130) return no('Too far away', y);
 
   const ex = Math.abs(cos) * hw + Math.abs(sin) * hd;
