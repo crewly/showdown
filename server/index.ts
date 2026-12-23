@@ -13,6 +13,9 @@ import { MAP_IDS } from '../shared/maps.ts';
 const PORT = Number(process.env.PORT ?? 8080), MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 20), GRACE = 30_000;
 const page = readFileSync(fileURLToPath(new URL('./showdown.html', import.meta.url)), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="showdown-server" content="same">');
 const zipped = gzipSync(page);
+// Tab and home-screen icons, read once. Only these names are served.
+const ICONS: Record<string, string> = { 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/x-icon', 'apple-touch-icon.png': 'image/png', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-maskable-512.png': 'image/png', 'site.webmanifest': 'application/manifest+json' };
+const icons = new Map(Object.entries(ICONS).map(([n, type]) => [`/${n}`, { type, body: readFileSync(fileURLToPath(new URL(`./site/${n}`, import.meta.url))) }]));
 
 interface Room { code: string; match: Match; people: { token: string; seat: Seat; ws: WebSocket | null; gone: number }[]; idle: number }
 const rooms = new Map<string, Room>();
@@ -26,6 +29,8 @@ const okOrigin = (o: string | undefined, host: string) => { if (!o) return false
 const http = createServer((q, a) => {
   const path = (q.url ?? '/').split('?')[0];
   if (path === '/health') { a.end('ok'); return; }
+  const icon = icons.get(path);
+  if (icon) { a.writeHead(200, { 'content-type': icon.type, 'cache-control': 'public, max-age=86400' }).end(icon.body); return; }
   if (path !== '/') { a.writeHead(404).end('Not found'); return; }
   const gz = /gzip/.test(String(q.headers['accept-encoding']));
   a.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...(gz ? { 'content-encoding': 'gzip' } : {}) }).end(gz ? zipped : page);

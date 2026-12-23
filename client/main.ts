@@ -15,6 +15,8 @@ import { Game } from './game.ts';
 import { gunPicture } from './pictures.ts';
 import { h, Hud } from './hud.ts';
 import { Input } from './input.ts';
+import stacked from './brand/logo-stacked.svg';
+import wide from './brand/logo-wide.svg';
 import { LocalLink, SocketLink, type Link } from './link.ts';
 import { buildBody, type Body } from './models.ts';
 import { ACTION_NAMES, isTouch, keyName, loadSettings, saveSettings, type Action } from './settings.ts';
@@ -47,7 +49,7 @@ function backdrop() { if (back?.map === s.map && back.char === s.char) return; i
 const menu = h('div', 'menu', '', ui);
 function pick<V extends string | number>(label: string, opts: [V, string][], cur: V, on: (v: V) => void) { const f = h('div', 'field'); if (label) h('span', '', label, f); const p = h('div', 'pick', '', f); for (const [v, t] of opts) { const b = h('button', v === cur ? 'on' : '', t, p); b.onclick = () => { snd.start(); snd.play('ui'); on(v); saveSettings(s); draw(); }; } return f; }
 function draw() {
-  backdrop(); menu.replaceChildren(); const L = h('div', 'side', '', menu); h('h1', '', 'Showdown', L); h('p', 'sub', 'One rival. Build the arena, then break it.', L); const offer = school.offer(draw); if (offer) L.append(offer);
+  backdrop(); menu.replaceChildren(); const L = h('div', 'side', '', menu); h('h1', '', '', L).innerHTML = stacked + wide; h('p', 'sub', 'One rival. Build the arena, then break it.', L); const offer = school.offer(draw); if (offer) L.append(offer);
   const tabs = h('div', 'tabs', '', L); for (const [k, t] of [['bot', 'Against a bot'], ['friend', 'Against a friend']] as const) { const b = h('button', tab === k ? 'on' : '', t, tabs); b.onclick = () => { tab = k; draw(); }; }
   const maps = pick('Arena', MAP_IDS.map((m) => [m, MAPS[m]().name] as [string, string]), s.map, (v) => { s.map = v; }), rounds = pick('Match', MATCH_LENGTHS.map((n, i) => [n, `${i ? 'To' : 'First to'} ${Math.ceil(n / 2)}`] as [number, string]), s.rounds, (v) => { s.rounds = v; });
   if (tab === 'bot') { L.append(pick('Rival', SKILLS.map((k, i) => [i, k.name] as [number, string]), s.skill, (v) => { s.skill = v; })); h('div', 'note', SKILLS[s.skill].text, L); L.append(maps, rounds); const g = h('button', 'go', 'Play', L); g.id = 'play'; g.onclick = () => begin(new LocalLink({ map: s.map, rounds: s.rounds, skill: s.skill, name: s.name, char: s.char, load: s.load })); }
@@ -140,6 +142,6 @@ function render(now: number) {
   back.body.update(dt, { x: z.x, y: 0, z: z.z, yaw: Math.PI - 0.35, pitch: -0.12 + Math.sin(t0) * 0.02, vx: 0, vz: 0, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0 }); back.stage.update(dt, false, false, [0, 0], [], cam, false); r.autoClear = true; r.render(back.stage.scene, cam);
 }
 r.setAnimationLoop((n) => { if (!hold) render(n); });
-draw();
+draw(); document.querySelector('#loading')?.remove();
 // Hooks for automated checks
 (window as any).__sd = { get game() { return game; }, input, s, hold: (v: boolean) => { hold = v; last = performance.now(); }, step: (ms: number, n = 1) => { for (let i = 0; i < n; i++) render(last + ms); }, hud, snd, school };
