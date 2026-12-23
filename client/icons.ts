@@ -3,7 +3,7 @@ import type { AbilityId, CharId } from '../shared/characters.ts';
 import type { GadgetId } from '../shared/gadgets.ts';
 
 const BOLT = 'M14 1 4 14h6l-2 9 12-14h-7z';
-export const ICONS: Record<GadgetId | AbilityId | `ult-${CharId}` | 'fire' | 'jump' | 'crouch' | 'alt' | 'reload' | 'swap' | 'menu', string> = {
+export const ICONS: Record<GadgetId | AbilityId | `ult-${CharId}` | 'fire' | 'jump' | 'crouch' | 'alt' | 'reload' | 'swap' | 'leanL' | 'leanR' | 'menu', string> = {
   // Gadgets
   wall: 'M2 5h9v6H2zM13 5h9v6h-9zM2 13h5v6H2zM9 13h7v6H9zM18 13h4v6h-4z',
   smoke: 'M7 20a5 5 0 0 1-1-9.9A6 6 0 0 1 17.6 8 5.5 5.5 0 0 1 17 20z',
@@ -33,6 +33,8 @@ export const ICONS: Record<GadgetId | AbilityId | `ult-${CharId}` | 'fire' | 'ju
   crouch: 'M12 17L4 9h5V3h6v6h5zM3 19h18v3H3z',
   alt: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM11 7h2v4h4v2h-4v4h-2v-4H7v-2h4z',
   reload: 'M12 3a9 9 0 1 0 9 9h-3.5A5.5 5.5 0 1 1 12 6.5V11l8-6-8-5z',
+  leanL: 'M10 22h9v-6l-5-7a4 4 0 1 0-4 2zM6 3v3H1V3zM5 9v3H1V9z',
+  leanR: 'M14 22H5v-6l5-7a4 4 0 1 1 4 2zM18 3v3h5V3zM19 9v3h4V9z',
   menu: 'M3 4h18v4H3zM3 10h18v4H3zM3 16h18v4H3z',
 };
 export type IconId = keyof typeof ICONS;

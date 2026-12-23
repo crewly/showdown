@@ -19,7 +19,7 @@ export const ROT_STEPS = 24; // 15 degrees each
 export const SLIT = { y0: 52, y1: 68, post: 12 }; // the gap, and the concrete left at each side of it
 export const STEPS = { low: 40, lowW: 40 }; // height and width of the first step
 /** A burning drum. Two of them can never take a healthy player down on their own. */
-export const DRUM = { radius: 165, damage: 45, objects: 260, fuse: 0.12, again: 1 };
+export const DRUM = { radius: 165, damage: 45, objects: 260, fuse: 0.12, again: 1, own: 0.5 }; // own: share of the damage its builder takes, since drums stand on the builder's half
 
 export interface Placed {
   id: number; kind: ObjKind; owner: number; x: number; y: number; z: number; rot: number;

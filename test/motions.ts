@@ -28,17 +28,17 @@ assert.ok(near.a > 0.087, `${near.at} comes within ${near.a.toFixed(3)} rad of t
 // Third person: head and trunk on their hit shapes, and no hand or item above the head
 const stand: BodyState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, duck: 0, ground: true, slide: false, dead: 0, fallX: 1, fallZ: 0, vy: 0 };
 const V = new T.Vector3(), box = new T.Box3(); let off = { d: 0, at: '' }, top = { d: -99, at: '' };
-const look = (b: ReturnType<typeof buildBody>, duck: number, at: string) => {
-  b.root.updateMatrixWorld(true); const torso = b.root.children[0].children[0], head = torso.children.find((o) => (o as T.Group).isGroup && Math.abs(o.position.x) < 0.01)!, h = bodyShape(duck);
-  head.getWorldPosition(V); const d = Math.hypot(V.x, V.y - h.headY, V.z); if (d > off.d) off = { d, at };
+const look = (b: ReturnType<typeof buildBody>, duck: number, at: string, lean = 0) => {
+  b.root.updateMatrixWorld(true); const torso = b.root.children[0].children[0], head = torso.children.find((o) => (o as T.Group).isGroup && Math.abs(o.position.x) < 0.01)!, h = bodyShape(duck, lean);
+  head.getWorldPosition(V); const d = Math.hypot(V.x - h.side, V.y - h.headY, V.z); if (d > off.d) off = { d, at };
   const arm = torso.children.at(-1)!; box.makeEmpty(); arm.traverseVisible((o) => { const m = o as T.Mesh; if (m.isMesh) box.expandByObject(m); }); const up = box.max.y - (h.headY + h.headR); if (up > top.d) top = { d: up, at };
 };
 for (const id of CHAR_IDS) {
   const b = buildBody(id, null, 'carbine');
-  for (const m of MOTIONS) for (const [name, p] of Object.entries({ stand: {}, run: { vz: -300 }, strafe: { vx: 250 }, crouch: { duck: 1 }, slide: { duck: 1, slide: true, vz: -365 }, jump: { ground: false, vz: -300, vy: 200 } } as Record<string, Partial<BodyState>>)) {
+  for (const m of MOTIONS) for (const [name, p] of Object.entries({ stand: {}, run: { vz: -300 }, strafe: { vx: 250 }, crouch: { duck: 1 }, slide: { duck: 1, slide: true, vz: -365 }, jump: { ground: false, vz: -300, vy: 200 }, leanLeft: { lean: -1 }, leanRight: { lean: 1 }, crouchLean: { duck: 1, lean: 1 } } as Record<string, Partial<BodyState>>)) {
     const s = { ...stand, ...p }; for (let i = 0; i < 50; i++) b.update(1 / 60, s);
-    for (let i = 0; i < 20; i++) { b.update(1 / 60, { ...s, hold: ACTS[m] }); if (m !== 'dash' && m !== 'charge') look(b, s.duck, `${id} ${name} holding ${m}`); }
-    b.fire('longrifle'); b.flinch(); for (let t = 0; t < 1.1; t += 1 / 60) { b.update(1 / 60, { ...s, act: [ACTS[m], t], load: t / 1.2, scope: t < 0.5 ? 1 : 0 }); look(b, s.duck, `${id} ${name} ${m}`); }
+    for (let i = 0; i < 20; i++) { b.update(1 / 60, { ...s, hold: ACTS[m] }); if (m !== 'dash' && m !== 'charge') look(b, s.duck, `${id} ${name} holding ${m}`, s.lean); }
+    b.fire('longrifle'); b.flinch(); for (let t = 0; t < 1.1; t += 1 / 60) { b.update(1 / 60, { ...s, act: [ACTS[m], t], load: t / 1.2, scope: t < 0.5 ? 1 : 0 }); look(b, s.duck, `${id} ${name} ${m}`, s.lean); }
   }
   for (let i = 0; i < 40; i++) b.update(1 / 60, { ...stand, ground: false, vy: -600 }); for (let i = 0; i < 30; i++) { b.update(1 / 60, stand); look(b, 0, `${id} landing`); }
   b.dispose();
