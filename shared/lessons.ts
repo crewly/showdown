@@ -56,7 +56,7 @@ const quiet: Lesson = {
 // ---------- building ----------
 const mine = (d: Drill) => [...d.objects.values()].filter((o) => o.owner === 0);
 const build: Lesson = {
-  id: 'build', name: 'Build your side', line: 'Put up cover before a round, seen from above.', map: 'kiln', from: { x: -520, z: 0, yaw: EAST }, build: true,
+  id: 'build', name: 'Build your side', line: 'Put up cover before a round, seen from above.', map: 'kiln', from: { x: -400, z: 0, yaw: EAST }, build: true,
   steps: [
     { say: 'Pick a piece, then click the floor of your half to place it.', touch: 'Drag a piece onto your half, then tap {place}.', why: 'Hatched floor has to stay open, so nobody gets walled in.', done: (d) => mine(d).length > 0 },
     { say: 'Place another one, turned with {turn} or the mouse wheel.', touch: 'Drag out another, tap {turn}, then {place}.', done: (d) => { const l = mine(d); return l.some((o) => (o.rot - l[0].rot) % 12 !== 0); } },
@@ -111,7 +111,7 @@ const parts: Lesson = {
     { say: 'Take down the far target while you aim down the sight.', why: 'You choose sights and barrels under each weapon in the loadout. Every part gives something and costs something.', start: (d) => d.rivalAt({ x: R.start + 700, z: R.z, yaw: WEST }), tick: (d) => { if (d.killed && d.p.scope < 0.9) d.retry('Good hit. Now do it through the sight.'); }, done: (d) => d.killed && d.p.scope >= 0.9 },
   ],
 };
-const zoneFrom = { x: -380, z: 60, yaw: EAST };
+const zoneFrom = { x: -300, z: 60, yaw: EAST };
 const zone: Lesson = {
   id: 'zone', name: 'Take the zone', line: 'Win a round without a kill.', map: 'kiln', from: zoneFrom, clock: true, load: { primary: 'smg' },
   steps: [

@@ -45,64 +45,65 @@ export class Draft {
 }
 
 // Both arenas are small, and most of the floor between the two yards is open, so that the pieces players build
-// decide what can be seen and where people walk. A gap that is meant to take a piece is exactly one or two
-// pieces wide (128 or 256). test/rules.ts lists them and tries each one.
+// decide what can be seen and where people walk. The front line of each half is a gap
+// exactly three pieces wide (384), so pieces fit into it without a crack. test/rules.ts tries them there.
+// The block in front of each spawn is long on purpose: a shorter one lets two players who run straight out
+// see each other across the whole arena within half a second.
 function kiln(): MapDef {
-  const d = new Draft(), hx = 576, hz = 384;
+  const d = new Draft(), hx = 448, hz = 320;
   d.shell(hx, hz, 208);
-  // One solid block in front of the spawn, so spawns never see each other, and a way out two pieces wide on each side
-  d.box(-448, -128, -432, 128, 0, 136);
+  // One solid block in front of the spawn, so spawns never see each other, and a way out on each side
+  d.box(-352, -184, -336, 184, 0, 136);
   // High walk along the near side with a ramp at each end
-  d.ramp(-416, -384, -288, -256, 0, 96, 1);
-  d.box(-288, -384, -128, -256, 0, 96, 'concrete');
-  d.box(-240, -268, -176, -256, 96, 134, 'plaster');
-  d.ramp(-128, -384, 0, -256, 0, 96, 2);
+  d.ramp(-336, -320, -208, -224, 0, 96, 1);
+  d.box(-208, -320, -112, -224, 0, 96, 'concrete');
+  d.box(-192, -236, -128, -224, 96, 134, 'plaster');
+  d.ramp(-112, -320, 0, -224, 0, 96, 2);
   // Covered passage along the far side
-  d.box(-320, 240, -128, 256, 0, 144);
-  d.box(-320, 256, -128, 384, 104, 144);
-  // Two tall blocks hide one yard from the other. Between them is the front line: open, and exactly two pieces wide
-  d.box(-304, -256, -272, -128, 0, 144, 'concrete');
-  d.box(-304, 128, -272, 240, 0, 144, 'concrete');
-  d.keep(-576, -128, -464, 128); d.keep(-464, -384, -400, -256); d.keep(-16, -384, 48, -256);
-  d.crit(-520, 0); d.crit(-500, -330); d.crit(-500, 330); d.crit(-224, 328); d.crit(-200, 190); d.crit(-368, 0); d.crit(-208, -330, 96); d.crit(-40, -200);
+  d.box(-256, 208, -96, 224, 0, 144);
+  d.box(-256, 224, -96, 320, 104, 144);
+  // The two ends of the front line
+  d.box(-240, -224, -208, -192, 0, 144, 'concrete');
+  d.box(-240, 192, -208, 208, 0, 144, 'concrete');
+  d.keep(-448, -96, -368, 96); d.keep(-376, -320, -320, -224); d.keep(-16, -320, 48, -224);
+  d.crit(-400, 0); d.crit(-400, -270); d.crit(-400, 270); d.crit(-176, 272); d.crit(-150, 140); d.crit(-290, 0); d.crit(-160, -270, 96); d.crit(-40, -150);
   d.protect.push({ x0: -96, z0: -96, x1: 96, z1: 96 });
   d.critical.push({ x: 0, y: 0, z: 0 });
   return {
     id: 'kiln', name: 'Kiln', text: 'Prison boiler block. High walk on your right, tunnel on your left, open middle.', hx, hz, brushes: d.brushes,
-    spawns: [{ x: -520, z: 0, yaw: -Math.PI / 2 }, { x: 520, z: 0, yaw: Math.PI / 2 }],
+    spawns: [{ x: -400, z: 0, yaw: -Math.PI / 2 }, { x: 400, z: 0, yaw: Math.PI / 2 }],
     protect: d.protect, critical: d.critical, zone: { x: 0, y: 0, z: 0 },
     look: { sun: 0xffecd0, sky: 0xa9bac0, haze: 0x3b4140, floor: 0x77736a, wall: 0x7d7a6c, accent: 0x40585a, prop: 0x9a978d },
   };
 }
 
 function overpass(): MapDef {
-  const d = new Draft(), hx = 512, hz = 352;
+  const d = new Draft(), hx = 416, hz = 288;
   d.shell(hx, hz, 224);
-  // A solid block in front of the spawn, and a way out two pieces wide on each side
-  d.box(-400, -96, -384, 96, 0, 150);
+  // A solid block in front of the spawn, and a way out on each side
+  d.box(-336, -176, -320, 176, 0, 150);
   // Bridge over the middle, running across the lanes
   d.both = false;
-  d.box(-64, -224, 64, 224, 104, 120, 'metal');
+  d.box(-48, -160, 48, 160, 104, 120, 'metal');
   d.both = true;
-  d.box(-64, -240, -48, -224, 0, 120, 'concrete'); d.box(48, -240, 64, -224, 0, 120, 'concrete');
+  d.box(-48, -176, -32, -160, 0, 120, 'concrete'); d.box(32, -176, 48, -160, 0, 120, 'concrete');
   // Landing at each end of the bridge, reached by a ramp from the owner's side
-  d.box(-64, -352, 64, -224, 104, 120, 'concrete');
-  d.box(-64, -352, 64, -320, 0, 104, 'concrete');
-  d.ramp(-224, -352, -64, -256, 0, 120, 1);
+  d.box(-48, -288, 48, -160, 104, 120, 'concrete');
+  d.box(-48, -288, 48, -256, 0, 104, 'concrete');
+  d.ramp(-208, -288, -48, -192, 0, 120, 1);
   // Rails with gaps
-  d.box(-64, -200, -56, -72, 120, 156, 'metal'); d.box(-64, 40, -56, 168, 120, 156, 'metal');
+  d.box(-48, -144, -40, -48, 120, 156, 'metal'); d.box(-48, 32, -40, 128, 120, 156, 'metal');
   // Screens under the bridge cut the long views between the yards
-  d.box(-8, -256, 8, -128, 0, 104, 'concrete');
-  // Ground cover
-  d.box(-256, -128, -224, 0, 0, 112, 'concrete');
-  d.box(-272, 128, -224, 224, 0, 98, 'wood');
-  d.keep(-512, -128, -416, 128);
-  d.keep(-272, -352, 80, -256); d.keep(-80, -256, 80, 240); d.protect.push({ x0: -96, z0: -96, x1: 96, z1: 96 });
-  d.crit(-460, 0); d.crit(-450, -290); d.crit(-450, 290); d.crit(-330, 0); d.crit(-150, 290); d.crit(0, -290, 120); d.crit(-180, -190);
+  d.box(-8, -192, 8, -96, 0, 104, 'concrete');
+  // The front line runs from the ramp to these crates
+  d.box(-216, 192, -168, 288, 0, 98, 'wood');
+  d.keep(-416, -96, -352, 96);
+  d.keep(-256, -288, 64, -192); d.keep(-64, -192, 64, 192); d.protect.push({ x0: -96, z0: -96, x1: 96, z1: 96 });
+  d.crit(-376, 0); d.crit(-370, -240); d.crit(-370, 240); d.crit(-280, 0); d.crit(-110, 240); d.crit(0, -228, 120); d.crit(-140, -150);
   d.critical.push({ x: 0, y: 0, z: 0 }, { x: 0, y: 120, z: 0 });
   return {
     id: 'overpass', name: 'Overpass', text: 'Old wash block with a steel bridge over the zone. Tight, quick, two levels.', hx, hz, brushes: d.brushes,
-    spawns: [{ x: -460, z: 0, yaw: -Math.PI / 2 }, { x: 460, z: 0, yaw: Math.PI / 2 }],
+    spawns: [{ x: -376, z: 0, yaw: -Math.PI / 2 }, { x: 376, z: 0, yaw: Math.PI / 2 }],
     protect: d.protect, critical: d.critical, zone: { x: 0, y: 0, z: 0 },
     look: { sun: 0xf6f4e2, sky: 0xa4b9c0, haze: 0x394142, floor: 0x74756c, wall: 0x86897d, accent: 0x75362a, prop: 0x9a988e },
   };
