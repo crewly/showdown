@@ -15,7 +15,7 @@ import { keyName, type Settings } from './settings.ts';
 
 export const h = (tag: string, cls = '', text = '', parent?: Element): HTMLElement => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; parent?.append(e); return e; };
 const set = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; };
-const CAUSE: Record<string, string> = { breach: 'Breach charge', overtime: 'Overtime' };
+const CAUSE: Record<string, string> = { breach: 'Breach charge', overtime: 'Sudden death' };
 
 export class Hud {
   root = h('div', 'hud hide'); onWait: (s: string) => void = () => {}; onFail: (s: string) => void = () => {}; onDone: (g: Game) => void = () => {}; onBegin: () => void = () => {}; onBuild: () => void = () => {}; onLoad: () => void = () => {}; onPause: () => void = () => {};
@@ -57,9 +57,10 @@ export class Hud {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
     for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
     if (b) this.onBuild();
-    if (b) this.banner(`Round ${g.round}`, 'Build your side of the arena', 1.8); if (g.phase === 'count') this.banner('Get ready', '', 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
+    if (b) this.banner(g.ot ? 'Overtime' : `Round ${g.round}`, g.ot ? 'The arena is empty again. Build for the last round' : 'Build your side of the arena', g.ot ? 3 : 1.8); if (g.phase === 'count') this.banner(`Round ${g.round}`, g.ot ? 'Overtime. Winner takes the match' : `First to ${Math.ceil(g.rounds / 2)}`, 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
     for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }
+  private when(g: Game) { const n = g.buildIn(); return n === null ? 'Overtime' : `Next build: round ${g.round + n + 1}`; }
   banner(t: string, sub: string, time: number) { this.e.banner.classList.remove('hide', 'fade'); void this.e.banner.offsetWidth; this.e.banner.classList.add('fade'); set(this.e.bt, t); set(this.e.bx, sub); this.e.bx.classList.toggle('hide', !sub); this.bannerT = time; }
   roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.you ? 'Round won' : 'Round lost', why, 4); }
   toast(t: string) { set(this.e.toast, t); this.e.toast.style.opacity = '1'; this.toastT = 1.6; }
@@ -72,7 +73,7 @@ export class Hud {
   hurt(amt: number, dir: number, _g: Game) { const el = h('div', 'arc', '', this.root); h('i', '', '', el); this.arcs.push({ el, a: dir, t: 0 }); this.vigT = Math.min(1, this.vigT + amt / 45); }
   frame(g: Game, dt: number, op: Rival | null, hgt: number) {
     const E = this.e, p = g.me, w = weaponOf(p), W = innerWidth, H = innerHeight; void op; void hgt; const t = this.input.touch; this.root.classList.toggle('t', t); this.touch.classList.toggle('hide', !t);
-    const left = Math.max(0, g.left), ot = g.phase === 'live' && g.left <= 0; set(E.ct, g.phase === 'live' || g.phase === 'build' ? (ot ? '0:00' : `${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`) : g.phase === 'count' ? String(Math.ceil(left)) : `R${g.round}`); set(E.cl, g.phase === 'build' ? 'Build' : ot ? 'Overtime' : g.snap?.zo ? 'Zone open' : g.phase === 'live' ? `First to ${Math.ceil(g.rounds / 2)}` : 'Round'); E.clock.classList.toggle('hot', g.phase === 'live' && left < 15);
+    const left = Math.max(0, g.left), ot = g.phase === 'live' && g.left <= 0; set(E.ct, g.phase === 'live' || g.phase === 'build' ? (ot ? '0:00' : `${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`) : g.phase === 'count' ? String(Math.ceil(left)) : `R${g.round}`); set(E.cl, g.phase === 'build' ? 'Build' : ot ? 'Sudden death' : g.snap?.zo ? 'Zone open' : g.phase === 'live' || g.phase === 'count' ? this.when(g) : 'Round'); E.clock.classList.toggle('hot', g.phase === 'live' && left < 15);
     E.zb.classList.toggle('hide', !(g.snap?.zo && g.phase === 'live')); const z = g.snap?.zp ?? [0, 0]; E.za.style.width = `${(z[g.you] / RULES.zoneHold) * 100}%`; E.zc.style.width = `${(z[1 - g.you] / RULES.zoneHold) * 100}%`;
     set(E.hp, String(Math.max(0, p.hp))); E.hpb.style.width = `${p.hp}%`; E.vital.classList.toggle('low', p.hp <= 35); set(E.spd, `${Math.round(Math.hypot(p.vx, p.vz))} u/s`);
     set(E.wn, p.reloadT > 0 ? 'Reloading' : w.name); set(E.am, w.mag ? String(p.ammo[p.slot]) : '–'); E.am.classList.toggle('dry', w.mag > 0 && p.ammo[p.slot] <= w.mag * 0.25); set(E.rs, w.mag ? String(p.reserve[p.slot]) : '');

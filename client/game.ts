@@ -37,14 +37,14 @@ export class Game {
   private msg(m: ServerMsg) {
     switch (m.t) {
       case 'full': this.setup(m); break;
-      case 'seats': this.seats = m.seats; this.round = m.round; this.hud.seats(this); break;
+      case 'seats': this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.hud.seats(this); break;
       case 'pong': this.ping = performance.now() - m.c; break;
       case 'err': this.hud.fail(m.why); break;
       case 's': this.onSnap(m); break;
     }
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
-    Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
+    Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
     this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low');
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
   }
@@ -132,6 +132,9 @@ export class Game {
     if (build && r.ok) { if (mine.budget < OBJECTS[kind].cost) why = 'Not enough budget'; else if (this.count() >= mine.cap) why = `Limit of ${mine.cap} objects reached`; }
     this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y || (a.y > 60 ? a.y : 0), z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, glass: false, until: 0, phase: 0 }, !why);
   }
+  /** Rounds still to play before the next build phase, after the current one. Null when no more building comes. */
+  buildIn(): number | null { return this.ot ? null : RULES.buildEvery - 1 - ((this.round - 1) % RULES.buildEvery); }
+  ot = false;
   count() { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until) n++; return n; }
   place() { if (this.phase !== 'build' || !this.item) return; const a = this.ghostSpot(this.item); this.link.send({ t: 'place', ...a }); }
   remove() { if (this.phase !== 'build') return; const d = dirFrom(this.input.yaw, this.input.pitch), y = eyeOf(this.me), t = this.world.trace(this.me.x, y, this.me.z, this.me.x + d.x * 600, y + d.y * 600, this.me.z + d.z * 600, 0, 0, newTrace()), o = t.brush?.obj ? this.objects.get(t.brush.obj) : undefined; if (o && o.owner === this.you) { this.link.send({ t: 'sell', id: o.id }); this.snd.play('pop'); } else this.hud.toast('Aim at one of your own objects to remove it'); }

@@ -105,3 +105,11 @@ test('a hidden rival is not sent, and ultimates wait for their warning', () => {
     if (char !== 'iris' && char !== 'vex') assert.ok(n.ents.length + n.objects.size > before, char); assert.equal(n.nav.audit([]), null);
   }
 });
+test('building comes every third round, and overtime starts from an empty arena', () => {
+  const m = new Match({ map: 'kiln', rounds: 9, seed: 4 }); m.join('a', 'mason', silent); m.join('b', 'vex', silent); m.begin(); const at = (): string => m.phase, built: number[] = [], budgets: number[][] = [];
+  const next = (win: number) => { while (m.phase !== 'live') { if (m.phase === 'build' && built.at(-1) !== m.round) { built.push(m.round); budgets.push(m.seats.map((s) => s.budget)); const s = m.seats[0]; s.ps.x = -500; s.ps.z = 140; s.placeCredit = 5; m.place(s, 'barrier', -460, 0, 200, 0); } m.left = Math.min(m.left, 0.05); m.step(); } const lose = m.seats[1 - win]; m.damage(lose, m.seats[win], 500, 'carbine', false, 0, 0, 0); m.step(); };
+  for (const w of [0, 0, 1, 1]) next(w); assert.deepEqual(built, [1, 4]); assert.ok(m.objects.size > 0, 'pieces stay between rounds');
+  for (const w of [0, 1, 0]) next(w); assert.deepEqual(built, [1, 4, 7]); assert.equal(budgets[1][1] - budgets[0][1], RULES.behindBonus, 'behind on score at round 4');
+  next(1); assert.deepEqual(m.seats.map((s) => s.score), [4, 4]); const old = [...m.objects.keys()]; assert.ok(old.length); while (at() === 'over') m.step(); assert.equal(at(), 'build'); assert.equal(m.overtime, true); assert.equal(m.objects.size, 0, 'arena cleared'); assert.equal(m.seats[0].budget - m.seats[1].budget, Math.round(RULES.budget * 0.25));
+  next(0); while (at() === 'over') m.step(); assert.equal(at(), 'done'); m.begin(); assert.equal(m.overtime, false); assert.equal(m.round, 1);
+});
