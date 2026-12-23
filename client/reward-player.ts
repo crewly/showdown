@@ -1,7 +1,7 @@
 // Plays the sounds that tell a player they did well, and makes room for them: the rest of the game dips for a moment so they cut through.
 export type RewardEvent = 'hit' | 'head' | 'kill' | 'headkill' | 'round' | 'match' | 'reload' | 'place' | 'ability';
 /** gain: how loud rewards are. duck: what is left of the game's own sound at the deepest point of the dip. */
-export const EMPHASIS = { balanced: { gain: 0.75, duck: 1 }, strong: { gain: 1, duck: 0.5 }, huge: { gain: 1.3, duck: 0.25 } };
+export const EMPHASIS = { subtle: { gain: 0.5, duck: 1 }, balanced: { gain: 0.7, duck: 0.8 }, strong: { gain: 1, duck: 0.5 } };
 export type Emphasis = keyof typeof EMPHASIS;
 /** The game's own sounds come out about 15 dB under these, so its bus needs this much gain for gunfire and rewards to share a mix. */
 export const GAME_GAIN = 2.5;
@@ -12,7 +12,7 @@ const HOLD: Record<RewardEvent, number> = { hit: 0.02, head: 0.09, kill: 0.14, h
 export const AFTER_SHOT = 0.018;
 
 export class Rewards {
-  emphasis: Emphasis = 'strong'; rising = false;
+  emphasis: Emphasis = 'balanced'; rising = false;
   private bufs = new Map<string, Promise<AudioBuffer>>(); private ready = new Map<string, AudioBuffer>(); private live = new Set<AudioBufferSourceNode>(); private last = -1; private streak = 0; private streakAt = -9; private bus: GainNode;
   /** game is the gain node that carries every other sound. Rewards go to out directly, past the game's compressor. */
   constructor(private ctx: AudioContext, private game: AudioParam, out: AudioNode, private url: (set: string, name: string) => string) { this.bus = ctx.createGain(); this.bus.connect(out); }

@@ -1,6 +1,7 @@
 // Writes every reward sound as a WAV file and measures it: node tools/sounds/render.ts <output folder>
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { type EventId, EVENTS, LEVELS, SETS, lengthOf, takes } from './sets.ts';
+import { GUNS, GUN_TAKES, type GunId, VERSIONS, type Version, shot } from './guns.ts';
 import { type Buf, Mix, SR, filter, level, loudness, peakOf, phoneLoss, presence, room, trim, wav } from './dsp.ts';
 
 const out = process.argv[2] ?? 'dist/sounds'; mkdirSync(out, { recursive: true });
@@ -21,5 +22,15 @@ SETS.forEach((set, si) => EVENTS.forEach((ev, ei) => { for (let v = 0; v < takes
   console.log(name.padEnd(16), String(Math.round((ch[0].length / SR) * 1000)).padStart(5), (20 * Math.log10(pk)).toFixed(1).padStart(8), loudness(ch).toFixed(1).padStart(8), attack.toFixed(1).padStart(10), phone.toFixed(1).padStart(14), (2 ** (num / den)).toFixed(0).padStart(10));
   if (pk > 0.9 || !Number.isFinite(pk)) bad.push(`${name} clips`); if (Math.abs(loudness(ch) - LEVELS[ev]) > 1) bad.push(`${name} misses its loudness`); if (phone < (PHONE[ev] ?? -3) - 1) bad.push(`${name} is weak on a phone`); if (attack > 5 && (ev === 'hit' || ev === 'head')) bad.push(`${name} starts slowly`);
 } }));
+// Guns. Weight is measured as the share of energy below 200 Hz, tail as the time to fall 40 dB from the peak.
+console.log('\ngun                      ms  peak dB  loud dB  low share  on a phone dB  tail ms');
+for (const ver of Object.keys(VERSIONS) as Version[]) (Object.keys(GUNS) as GunId[]).forEach((id, gi) => { for (let k = 0; k < GUN_TAKES; k++) {
+  const raw = shot(id, ver, k, 9000 + gi * 10 + k), ch = trim(level(presence(raw.map((c) => filter(c, 'hp', 32)), -6), GUNS[id].level)), name = `gun-${ver}-${id}${k + 1}`, file = wav(ch); bytes += file.length; writeFileSync(`${out}/${name}.wav`, file);
+  if (k) continue;
+  shapes[`${ver}-${id}`] = Array.from({ length: Math.ceil(ch[0].length / 240) }, (_, i) => Math.round(100 * peakOf([ch[0].subarray(i * 240, i * 240 + 240)])));
+  const pk = peakOf(ch), low = energy([filter(filter(Float64Array.from(ch[0]), 'lp', 200), 'lp', 200)]) / energy([ch[0]]), s = shapes[`${ver}-${id}`], tail = s.findLastIndex((x) => x > pk) * 5, phone = phoneLoss(ch);
+  console.log(name.padEnd(21), String(Math.round((ch[0].length / SR) * 1000)).padStart(5), (20 * Math.log10(pk)).toFixed(1).padStart(8), loudness(ch).toFixed(1).padStart(8), `${Math.round(low * 100)}%`.padStart(9), phone.toFixed(1).padStart(14), String(tail).padStart(8));
+  if (pk > 0.9) bad.push(`${name} clips`); if (Math.abs(loudness(ch) - GUNS[id].level) > 1) bad.push(`${name} misses its loudness`); if (phone < -7.5) bad.push(`${name} is weak on a phone`);
+} });
 console.log(`${(bytes / 1e6).toFixed(1)} MB`, bad.length ? `\nProblems:\n${bad.join('\n')}` : '\nNo problems found');
 writeFileSync(`${out}/shapes.json`, JSON.stringify(shapes));

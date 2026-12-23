@@ -117,7 +117,24 @@ const BOLT: SoundSet = { id: 'bolt', room: [0.1, 0.25, 6000], play: {
   ability: (m) => { m.noise(0, 'bp', 2400, 2, 0.16, 0.5, 0.06); [0.05, 0.08, 0.108].forEach((t, i) => latch(m, t, 1700 + i * 300, 0.025, 0.55)); latch(m, 0.15, 1300, 0.1, 1.1); m.sweep(0.15, 320, 110, 0.015, 0.1, 0.9, 1); },
 } };
 
-export const SETS = [HELMET, CRUNCH, CRYSTAL, RIMSHOT, PULSE, BOLT];
+// Impact: what a hit would really sound like. Cloth, plate and a hard shell, short and close, with nothing musical in it.
+const thwack = (m: Mix, at: number, g: number, p = 1) => m.noise(at, 'bp', 1150 * p, 0.7, 0.032, 1.5 * g).noise(at, 'hp', 3200, 0.7, 0.007, 0.35 * g).sweep(at, 330 * p, 125, 0.01, 0.07, 0.9 * g, 0.8).noise(at, 'lp', 420, 0.8, 0.06, 1.4 * g);
+const shell = (m: Mix, at: number, g: number, p = 1) => m.noise(at, 'bp', 3300 * p, 0.8, 0.011, 1.3 * g).modal(at, 1240 * p, [[1, 1, 0.045], [1.63, 0.8, 0.038], [2.41, 0.55, 0.03], [3.3, 0.35, 0.02]], 0.75 * g, { bend: 0.06 }).sweep(at, 480 * p, 190, 0.008, 0.05, 0.8 * g, 0.8).noise(at + 0.004, 'bp', 1700 * p, 0.7, 0.035, 0.7 * g);
+const thud = (m: Mix, at: number, g: number) => m.sweep(at, 150, 58, 0.025, 0.2, 1.1 * g, 1).noise(at, 'lp', 300, 0.8, 0.13, 2 * g, 0.003);
+const IMPACT: SoundSet = { id: 'impact', room: [0.07, 0.2, 3800], play: {
+  hit: (m, v) => { thwack(m, 0, 1, vary(v, 80)); },
+  head: (m, v) => { shell(m, 0, 1, vary(v, 55)); },
+  kill: (m) => { thwack(m, 0, 1, 0.92); thud(m, 0.012, 0.9); },
+  headkill: (m) => { shell(m, 0, 1); thud(m, 0.014, 1); shell(m, 0.095, 0.28, 0.78); },
+  round: (m) => { thud(m, 0, 0.8); thwack(m, 0, 0.5, 0.8); thud(m, 0.26, 1.1); shell(m, 0.26, 0.7, 0.8); m.modal(0.26, 220, [[1, 1, 1.1], [1.5, 0.6, 0.9], [2.01, 0.4, 0.7], [3.02, 0.22, 0.45]], 0.3, { beat: 1.2, attack: 0.012 }); },
+  match: (m) => { [0, 0.26, 0.78].forEach((t, i) => { thud(m, t, 0.8 + i * 0.2); shell(m, t, 0.4 + i * 0.2, 0.8); }); [[196, 0.26], [220, 0.78], [330, 0.78], [440, 0.78]].forEach(([f, t], i) => m.modal(t, f, [[1, 1, i ? 2 : 0.7], [2.01, 0.4, i ? 1.3 : 0.4], [3.02, 0.2, 0.6]], 0.22, { beat: 1.1, attack: 0.012 })); },
+  reload: (m) => { m.noise(0, 'bp', 1900, 1.4, 0.018, 0.8); m.noise(0.07, 'bp', 2700, 1.2, 0.02, 1).modal(0.07, 1150, [[1, 1, 0.03], [1.7, 0.6, 0.025]], 0.5).sweep(0.07, 260, 130, 0.01, 0.04, 0.6); },
+  place: (m) => { thud(m, 0, 0.8); m.noise(0, 'bp', 1100, 0.9, 0.03, 0.8); },
+  ability: (m) => { m.noise(0, 'bp', 1500, 0.8, 0.14, 0.7, 0.05); shell(m, 0.09, 0.6, 0.9); },
+} };
+
+// New sets go last: the position seeds the noise, so existing sounds stay exactly as they were.
+export const SETS = [HELMET, CRUNCH, CRYSTAL, RIMSHOT, PULSE, BOLT, IMPACT];
 export const lengthOf = (e: EventId) => LENGTH[e];
 /** Sounds heard many times a minute get three takes; the rest need only one. */
 export const takes = (e: EventId) => (e === 'hit' || e === 'head' ? 3 : 1);
