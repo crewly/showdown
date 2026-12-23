@@ -5,6 +5,7 @@ import { DT, HULL, MOVE, RULES, TICK } from '../shared/config.ts';
 import { GADGETS } from '../shared/gadgets.ts';
 import { quickSpot } from '../shared/match.ts';
 import { MAPS, worldFor, type MapDef } from '../shared/maps.ts';
+import { actOf, heldAct, type ActId, type Out } from '../shared/motions.ts';
 import { clamp, dirFrom, lerp, wrap, yawTo, pitchTo } from '../shared/math.ts';
 import { Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, OBJECTS, ROT_STEPS, type ObjKind, type Placed } from '../shared/objects.ts';
@@ -32,7 +33,7 @@ export class Game {
   landed = 0; // hits on the rival this match, used for crate points
   you = 0; map!: MapDef; world!: World; nav!: Nav; stage!: Stage; fx!: Fx; vm!: ViewModel; seats: SeatInfo[] = []; round = 1; rounds = 7; code = ''; ready = false; phase: Phase = 'wait'; left = 0; snap: Snap | null = null; objects = new Map<number, Placed>();
   me!: PState; cam = new T.PerspectiveCamera(70, 1, 1.5, 9000); paused = false; item: ObjKind | null = null; rot = 0; ghostOk = false; ghostWhy = ''; fps = 60; ping = 0;
-  private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number }>(); private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
+  private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number; act: ActId | null; t: number }>(); private lastAct: { id: ActId; at: number } | null = null; private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
   constructor(private r: T.WebGLRenderer, public link: Link, private s: Settings, private input: Input, private snd: Sound, private hud: Hud, private quality: Quality, private env3: T.Texture | null) { link.onmsg = (m) => this.msg(m); link.onstate = (t) => hud.wait(t); snd.occluded = (p) => { if (!this.ready) return false; const c = this.cam.position; return this.world.trace(c.x, c.y, c.z, p.x, p.y + 30, p.z, 0, 0, newTrace()).t < 1; }; this.pinger = setInterval(() => { if (!link.local) link.send({ t: 'ping', c: performance.now() }); }, 2000); }
   private pinger: ReturnType<typeof setInterval>;
 
@@ -47,7 +48,8 @@ export class Game {
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
     Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
-    this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low');
+    this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
+    this.stage.handOf = (seat) => (seat === this.you ? (this.me?.alive && this.vm.ready ? this.vm.handWorld(this.cam, new T.Vector3()) : null) : this.body?.root.visible ? this.body.hand(new T.Vector3()) : null);
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); this.vm.worn = m.seats[m.you].skins ?? {}; for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
   }
   private addObj(o: Placed) { this.dropObj(o.id); const b = brushesFor(o); this.objects.set(o.id, o); this.world.dynamics.push(...b); this.nav.refresh(b); this.stage.setObject(o); }
@@ -74,10 +76,11 @@ export class Game {
     switch (e.k) {
       case 'shot': {
         const foe = new T.Vector3(); if (!mine) { if (this.body?.root.visible && !e.fake) { this.body.muzzle(foe); } else foe.set(e.o[0], e.o[1] - 6, e.o[2]); this.snd.shot(e.w, { x: e.o[0], y: e.o[1], z: e.o[2] }, e.quiet); if (e.w !== 'blade' && !e.quiet) fx.muzzle(foe, e.w === 'shotgun' || e.w === 'longrifle' ? 46 : 28, false); }
+        if (!mine && !e.fake) this.body?.fire(e.w); if (e.fake) for (const d of this.doubles.values()) if (Math.hypot(d.x - e.o[0], d.z - e.o[2]) < 60) d.b.fire(e.w); // a decoy's false shots kick like real ones
         for (const r of e.r) { if (e.w !== 'blade' || r[6] === 2) fx.impact(r, wallC); if (!mine && e.w !== 'blade') { const b = new T.Vector3(r[0], r[1], r[2]), t = TRACER[e.w]; if (t && !e.quiet) fx.tracer(foe, b, t[0], t[1] * 1.5, e.w === 'longrifle' ? 0.35 : 0.1); this.whiz(foe, b); } }
         if (e.r.length && e.r[0][6] === 1) this.snd.play('impact', { x: e.r[0][0], y: e.r[0][1], z: e.r[0][2] }, 0.6); break;
       }
-      case 'hit': this.landed++; this.hud.hit(e, this.cam); this.snd.reward(e.decoy ? 'double' : e.kill ? (e.head ? 'headKill' : 'kill') : e.head ? 'head' : 'body'); break;
+      case 'hit': this.landed++; if (!e.decoy) this.body?.flinch(); this.hud.hit(e, this.cam); this.snd.reward(e.decoy ? 'double' : e.kill ? (e.head ? 'headKill' : 'kill') : e.head ? 'head' : 'body'); break;
       case 'hurt': this.hud.hurt(e.amt, yawTo(e.x - this.me.x, e.z - this.me.z), this); this.snd.play('hurt', null, 1); this.shake = Math.min(1, this.shake + e.amt / 60); break;
       case 'die': if (mine) { this.deadT = 0.001; } else { this.foeDead = 0.001; this.fall = { x: e.dx, z: e.dz }; fx.burst(e.x, e.y + 45, e.z, e.dx, 0.6, e.dz, 40, 220, 0xff6a45, 5, 0.7); } this.hud.death(e, this); break;
       case 'step': this.snd.step(e, e.vol, e.y > 60 && this.map.id === 'overpass'); if (e.ripple) fx.ring(e.x, e.y, e.z, 34, TEAM.foe, 0.7, true); break;
@@ -89,7 +92,7 @@ export class Game {
       case 'glass': { const o = this.objects.get(e.id); if (o) { this.addObj({ ...o, glass: true }); this.snd.play('glass', o); for (let i = 0; i < 34; i++) fx.part(o.x + (Math.random() - 0.5) * 60, o.y + 40 + Math.random() * 44, o.z + (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 160, 40, (Math.random() - 0.5) * 160, 0.8, 3.5, 0xd3f3f3, 700); } break; }
       case 'phase': { const o = this.objects.get(e.id); if (o) { o.phase = e.on ? 1 : 0; for (const b of this.world.dynamics) if (b.obj === e.id) b.off = e.on; this.stage.phase(e.id, e.on); } break; }
       case 'fx': this.fxEvent(e); break;
-      case 'deny': this.hud.toast(e.why); this.snd.play('deny'); break;
+      case 'deny': this.vm.refuse(); this.lastAct = null; this.hud.toast(e.why); this.snd.play('deny'); break;
       case 'zone': this.hud.banner('Zone open', 'Hold the centre for five seconds to win the round', 2.6); this.snd.play('zone'); break;
       case 'round': { const w = e.win === this.you; const over = this.seats[e.win]?.score + 1 >= Math.ceil(this.rounds / 2); if (e.win < 0) this.snd.play('zone'); else this.snd.reward(over ? (w ? 'matchWin' : 'matchLose') : w ? 'roundWin' : 'roundLose'); this.hud.roundEnd(e.win, e.why, this); this.won = w ? 1 : 0; break; }
     }
@@ -109,11 +112,14 @@ export class Game {
     const c: Cmd = { s: ++this.seq, b: bits, y: inp.yaw, p: inp.pitch, v: this.rk, w: inp.slot }; inp.slot = -1; this.prev = clonePlayer(this.me); const o = newOut(), p = this.me, was = p.slot;
     if (this.phase === 'live' && p.ammo[p.slot] === 0 && p.reserve[p.slot] === 0 && c.w < 0 && p.slot < 2) c.w = p.slot === 0 && p.ammo[1] + p.reserve[1] > 0 ? 1 : 2;
     stepPlayer(p, c, this.env(), o); for (let i = 0; i < o.shots; i++) this.localShot(c.s);
+    const did = o.dashed ? 'dash' : o.use >= 0 ? actOf(p, o.use, this.out) : null; if (did) { this.vm.act(did); this.lastAct = { id: did, at: performance.now() }; } // at once, without waiting for the referee
     const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone) s.done('reload'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
     const w = weaponOf(p); if (o.reloadStart) { this.reloadStage = 1; if (w.id === 'longrifle') s.play('boltOpen'); else if (!w.shellReload) s.play(w.id === 'revolver' ? 'casings' : w.id === 'ricochet' ? 'hinge' : w.id === 'smg' ? 'boltOpen' : 'out'); } if (p.reloadT <= 0) this.reloadStage = 0; else if (!w.shellReload) { const t = 1 - p.reloadT / w.reload; if (this.reloadStage === 1 && t > 0.58) { this.reloadStage = 2; s.play(w.id === 'ricochet' ? 'round' : 'in'); } if (this.reloadStage === 2 && t > 0.8) { this.reloadStage = 3; s.play(w.id === 'revolver' ? 'spin' : w.id === 'ricochet' ? 'snap' : w.id === 'smg' ? 'slap' : 'rack'); } }
     this.pend.push(c); if (this.pend.length > 128) this.pend.shift(); this.link.send({ t: 'c', c: [c] }); this.link.step?.();
   }
-  private dip = 0; private vmDip(v: number) { this.dip = Math.min(8, v / 70); }
+  private dip = 0; private vmDip(v: number) { this.dip = Math.min(8, v / 70); this.vm.land(v); }
+  private out: Out = (k) => !!this.snap?.en.some((e) => e[1] === k && e[2] === this.you);
+  private held(): ActId | null { const b = this.me.prev; return this.phase === 'live' ? heldAct(this.me, [!!(b & B.G1), !!(b & B.G2), !!(b & B.ABILITY)], this.out) : null; }
   private localShot(seq: number) {
     const p = this.me, w = weaponOf(p), eye = new T.Vector3(p.x, eyeOf(p), p.z); this.vm.fire(w.quiet); this.snd.shot(w.id, null, w.quiet);
     if (w.id !== 'blade') { const m = this.vm.muzzleWorld(this.cam, new T.Vector3()); if (!w.quiet) this.fx.muzzle(m, 10, true); const t = TRACER[w.id]; if (t && !w.quiet) for (let i = 0; i < w.pellets; i++) { const d = shotDir(p, Math.random() * 6.28, currentSpread(p) * Math.sqrt(Math.random())), h = this.world.trace(eye.x, eye.y, eye.z, eye.x + d.x * 3000, eye.y + d.y * 3000, eye.z + d.z * 3000, 0, 0, tr, bulletFilter); this.fx.tracer(m, new T.Vector3(h.x, h.y, h.z), t[0], t[1], w.id === 'longrifle' ? 0.3 : 0.08); } }
@@ -144,7 +150,7 @@ export class Game {
 
   // ---------- drawing ----------
   private rivalAt(): Rival | null {
-    const q = this.snaps; if (!q.length) return null; const k = this.rk; for (let i = q.length - 1; i > 0; i--) if (q[i - 1].k <= k) { const a = q[i - 1], b = q[i], f = clamp((k - a.k) / (b.k - a.k), 0, 1.5); const L = (n: 'x' | 'y' | 'z' | 'vx' | 'vz' | 'pitch' | 'duck' | 'scope') => lerp(a.op[n], b.op[n], f); return { ...b.op, x: L('x'), y: L('y'), z: L('z'), vx: L('vx'), vz: L('vz'), pitch: L('pitch'), duck: L('duck'), yaw: a.op.yaw + wrap(b.op.yaw - a.op.yaw) * f }; } return q[0].op;
+    const q = this.snaps; if (!q.length) return null; const k = this.rk; for (let i = q.length - 1; i > 0; i--) if (q[i - 1].k <= k) { const a = q[i - 1], b = q[i], f = clamp((k - a.k) / (b.k - a.k), 0, 1.5); const L = (n: 'x' | 'y' | 'z' | 'vx' | 'vz' | 'pitch' | 'duck' | 'scope' | 'load' | 'draw') => lerp(a.op[n], b.op[n], f); return { ...b.op, x: L('x'), y: L('y'), z: L('z'), vx: L('vx'), vz: L('vz'), pitch: L('pitch'), duck: L('duck'), yaw: a.op.yaw + wrap(b.op.yaw - a.op.yaw) * f, act: a.op.act && [a.op.act[0], a.op.act[1] + (k - a.k) * DT], load: b.op.load < a.op.load ? b.op.load : L('load'), draw: b.op.draw > a.op.draw ? b.op.draw : L('draw') }; } return q[0].op;
   }
   frame(dt: number, w: number, h: number) {
     if (!this.stage) return; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; const run = this.ready && !this.paused;
@@ -156,12 +162,12 @@ export class Game {
     const side = clamp(((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 300) * -0.012, -0.02, 0.02) - (p.slideT > 0 ? 0.05 : 0); this.roll += (side - this.roll) * Math.min(1, dt * 9); const sh = this.shake * 0.02, live = p.alive || this.phase === 'build';
     if (this.deadT > 0 && !p.alive) { this.deadT += dt; const k = Math.min(1, this.deadT / 0.7); y = lerp(y, p.y + 18, k * k); const t = op ?? { x: 0, y: 0, z: 0 }; const wy = yawTo(t.x - x, t.z - z), wp = pitchTo(t.x - x, t.y + 40 - y, t.z - z); if (this.deadT > 0.5) { this.input.yaw = wrap(this.input.yaw + wrap(wy - this.input.yaw) * Math.min(1, dt * 4)); this.input.pitch += (wp - this.input.pitch) * Math.min(1, dt * 4); } this.roll = k * 0.35; }
     c.position.set(x, y, z); c.rotation.set(this.input.pitch + p.punchP + (Math.random() - 0.5) * sh, this.input.yaw + p.punchY + (Math.random() - 0.5) * sh, this.roll, 'YXZ'); c.fov = (fov * 180) / Math.PI; c.aspect = w / h; c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fx.setScale(this.r.domElement.height, c.fov); this.snd.listener(x, y, z, this.input.yaw);
-    this.drawRival(op, dt); this.drawDoubles(dt); if (run) this.preview(dt); if (this.input.touch) this.assist(op, dt);
+    this.drawRival(op, dt); this.drawDoubles(op, dt); if (run) this.preview(dt); if (this.input.touch) this.assist(op, dt);
     this.vm.look(this.input.dx, this.input.dy); this.input.dx = this.input.dy = 0; const ents: EntNet[] = this.snap?.en ?? [];
     this.stage.update(dt, this.phase === 'build', this.snap?.zo ?? false, this.snap?.zp ?? [0, 0], ents, c, !!((this.snap?.pr ?? 0) & 1)); this.fx.update(dt, new T.Vector3());
     const cd = Math.ceil(this.left); if ((this.phase === 'count' || (this.phase === 'build' && cd <= 5)) && cd !== this.lastLeft && cd > 0) this.snd.play('tick'); this.lastLeft = cd;
     this.r.autoClear = false; this.r.clear(); this.r.render(this.stage.scene, c);
-    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1 }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
+    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held() }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
     this.hud.frame(this, dt, op, h);
   }
   /** What a player wears on their weapons, on every copy of them, so a decoy never gives itself away. */
@@ -172,9 +178,10 @@ export class Game {
     if (this.bodyW !== op.weapon + op.fit) { this.bodyW = op.weapon + op.fit; this.body!.setGun(op.weapon, op.fit); }
     this.body!.root.visible = true; if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
   }
-  private drawDoubles(dt: number) {
-    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, e[9]!, e[10], this.wornBy(e[2])), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
-      const k = 1 - Math.exp(-dt * 25), jump = Math.hypot(e[3] - d.x, e[5] - d.z) > 100, nx = jump ? e[3] : lerp(d.x, e[3], k), nz = jump ? e[5] : lerp(d.z, e[5], k), v = Math.min(300, Math.hypot(nx - d.x, nz - d.z) / Math.max(dt, 0.001)); d.sp += (v - d.sp) * 0.2; d.x = nx; d.z = nz; d.y = jump ? e[4] : lerp(d.y, e[4], k); d.yaw += wrap(e[6] - d.yaw) * k; d.b.update(dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: 0, vx: -Math.sin(d.yaw) * d.sp, vz: -Math.cos(d.yaw) * d.sp, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0 }); }
+  /** A rival's double copies what its owner's hands do, or the motion would tell them apart. */
+  private drawDoubles(foe: Rival | null, dt: number) {
+    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, e[9]!, e[10], this.wornBy(e[2])), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0, act: own ? this.lastAct?.id ?? null : this.snap?.op?.act?.[0] ?? null, t: own ? (performance.now() - (this.lastAct?.at ?? 0)) / 1000 : this.snap?.op?.act?.[1] ?? 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
+      const k = 1 - Math.exp(-dt * 25), jump = Math.hypot(e[3] - d.x, e[5] - d.z) > 100, nx = jump ? e[3] : lerp(d.x, e[3], k), nz = jump ? e[5] : lerp(d.z, e[5], k), v = Math.min(300, Math.hypot(nx - d.x, nz - d.z) / Math.max(dt, 0.001)); d.sp += (v - d.sp) * 0.2; d.x = nx; d.z = nz; d.y = jump ? e[4] : lerp(d.y, e[4], k); d.yaw += wrap(e[6] - d.yaw) * k; d.b.update(dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: 0, vx: -Math.sin(d.yaw) * d.sp, vz: -Math.cos(d.yaw) * d.sp, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0, act: d.act && [d.act, (d.t += dt)], hold: own ? null : foe?.hold, load: own ? 0 : foe?.load }); d.b.root.visible = !own || Math.hypot(d.x - this.cam.position.x, d.z - this.cam.position.z) > 44; } // yours starts inside your own view
     for (const [id, d] of this.doubles) if (!seen.has(id)) { d.b.dispose(); this.doubles.delete(id); }
   }
   /** Touch only: the view turns slower over a visible rival and follows part of their movement. It never snaps. */
