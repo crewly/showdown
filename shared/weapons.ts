@@ -94,7 +94,7 @@ const AIMED: Partial<Record<WeaponId, Partial<WeaponDef>>> = {
   smg: { interval: 0.092, spread: 1.35, zoom: 1.15, scopedSpread: 0.65, aimMove: 0.7, scopeIn: 0.17, scopeSpeed: 0.8, sprintOut: 0.14, holdScope: true, blurb: 'Quick to aim, and good on the move. Fades past mid range.' },
   shotgun: { interval: 0.45, near: 300, spread: 1.9, zoom: 1.1, scopedSpread: 1.5, aimMove: 0.3, scopeIn: 0.15, scopeSpeed: 0.7, sprintOut: 0.17, holdScope: true, blurb: 'Two quick blasts own a doorway, even from the hip. Loads shell by shell, so you can stop early.' },
   longrifle: { interval: 0.5, reload: 0.4, draw: 0.45, speed: 0.98, spread: 9, aimMove: 0.9, scopeIn: 0.13, scopeSpeed: 0.55, sprintOut: 0.3 },
-  ricochet: { reload: 0.35, speed: 0.95, spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.22, scopeSpeed: 0.65, sprintOut: 0.2, holdScope: true },
+  ricochet: { reload: 0.35, speed: 0.98, spread: 1.1, zoom: 1.15, scopedSpread: 0.15, aimMove: 0.3, scopeIn: 0.16, scopeSpeed: 0.8, sprintOut: 0.2, holdScope: true },
   revolver: { spread: 1.7, zoom: 1.2, scopedSpread: 0.1, aimMove: 1.8, scopeIn: 0.19, scopeSpeed: 0.7, sprintOut: 0.15, holdScope: true },
   pistol: { spread: 0.9, zoom: 1.15, scopedSpread: 0.28, aimMove: 0.5, scopeIn: 0.13, scopeSpeed: 0.85, sprintOut: 0.1, holdScope: true },
   autopistol: { spread: 1.3, zoom: 1.1, scopedSpread: 0.8, aimMove: 0.6, scopeIn: 0.13, scopeSpeed: 0.82, sprintOut: 0.1, holdScope: true },
@@ -108,7 +108,7 @@ setAiming(MOVE.aiming > 0);
 export const PRIMARIES: WeaponId[] = ['carbine', 'smg', 'shotgun', 'longrifle', 'ricochet'];
 export const SIDEARMS: WeaponId[] = ['revolver', 'pistol', 'autopistol'];
 
-export const DISC = { speed: 1150, bounces: 5, perBounce: 5, maxDamage: 90, life: 2.4, radius: 9 };
+export const DISC = { speed: 1600, bounces: 5, perBounce: 5, maxDamage: 90, life: 2.4, radius: 9 };
 
 /** Current half-angle of the shot cone, in radians. */
 export function spreadOf(w: WeaponDef, speed: number, onGround: boolean, duck: number, bloom: number, scope: number): number {
