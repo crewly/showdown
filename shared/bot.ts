@@ -1,9 +1,10 @@
 // Bots produce the same button presses a person would. They see through a field of view with a reaction
 // delay, hear what a player could hear, and have to walk, aim and manage recoil like anyone else.
-import { CHARACTERS } from './characters.ts';
+import { CHARACTERS, CHAR_IDS } from './characters.ts';
 import { DT, HULL, MOVE, RULES, TICK } from './config.ts';
 import type { GadgetId } from './gadgets.ts';
-import type { Brain, Match, Seat } from './match.ts';
+import { DEFAULT_LOADOUT, NOBODY, type Brain, type Match, type Seat } from './match.ts';
+import { randomWorn } from './skins.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
 import { DRUM, OBJECTS, SPAN, type ObjKind } from './objects.ts';
@@ -39,6 +40,19 @@ const STYLE: Record<WeaponId, { near: number; far: number; still: boolean; burst
   pistol: { near: 140, far: 560, still: false, burst: 1 }, autopistol: { near: 0, far: 210, still: false, burst: 18 }, blade: { near: 0, far: 40, still: false, burst: 1 },
 };
 
+const NAMES = ['Ash', 'Brick', 'Cinder', 'Dutch', 'Ember', 'Flint', 'Grit', 'Husk', 'Ivy', 'Jinx', 'Kite', 'Latch', 'Moss', 'Nickel', 'Onyx', 'Pike'];
+/** A name no one in the match has yet. The word bot stays in it, so nobody takes one for a person. */
+export function botName(m: Match, rand: () => number): string {
+  const free = NAMES.filter((n) => !m.seats.some((s) => s.name === `${n} (bot)`)); return `${free[Math.floor(rand() * free.length)] ?? 'Spare'} (bot)`;
+}
+/** Seats bots in every empty place, with as many different fighters on a team as there are. */
+export function fillWithBots(m: Match, skill: Skill, rand: () => number = Math.random) {
+  for (const t of [0, 1]) while (m.hasRoom(t)) {
+    const used = m.team(t).map((s) => s.char), fresh = CHAR_IDS.filter((c) => !used.includes(c)), pool = fresh.length ? fresh : CHAR_IDS;
+    m.join(botName(m, rand), pool[Math.floor(rand() * pool.length)], NOBODY, new Bot(skill, Math.floor(rand() * 1e9)), { ...DEFAULT_LOADOUT, skins: randomWorn(rand) }, t);
+  }
+}
+
 type Mood = 'hunt' | 'fight' | 'cover' | 'hold' | 'zone' | 'build';
 
 export class Bot implements Brain {
@@ -67,7 +81,7 @@ export class Bot implements Brain {
   hurt(x: number, z: number) { this.hurtAt = this.now; if (!this.visible) this.known = { x, y: 0, z, t: this.now, sure: 0.85 }; }
 
   phase(m: Match, me: Seat) {
-    this.path = []; this.goal = -1; this.track = []; this.visible = false; this.known = null; this.saw = 0; this.post = -1; this.heard = false; this.avoid = null; this.burst = this.rest = 0; this.moodT = 0; this.lastHp = 100; this.held = 0; this.slotWish = 0; this.losCache.clear();
+    this.foe = null; this.path = []; this.goal = -1; this.track = []; this.visible = false; this.known = null; this.saw = 0; this.post = -1; this.heard = false; this.avoid = null; this.burst = this.rest = 0; this.moodT = 0; this.lastHp = 100; this.held = 0; this.slotWish = 0; this.losCache.clear();
     if (m.phase === 'build') {
       this.yaw = me.ps.yaw; this.pitch = 0; this.mood = 'build';
       if (m.round === 1) { this.lostRounds = 0; this.lastScore = 0; this.pickLoadout(m, me); }
@@ -103,8 +117,8 @@ export class Bot implements Brain {
   // ---------- building ----------
   /** Tries many spots in its own half for each piece and keeps the one where that piece does its job best. */
   private planBuild(m: Match, me: Seat) {
-    this.plan = []; this.pressT = this.r(1.2, 2.4);
-    const nav = m.nav, H = m.map.hx, foe = m.map.spawns[1 - me.id], sg = me.id ? 1 : -1, z0 = m.map.zone, primary = me.load.primary, mine = [...m.objects.values()].filter((o) => o.owner === me.id);
+    this.plan = []; this.tried = 0; this.pressT = this.r(1.2, 2.4);
+    const nav = m.nav, H = m.map.hx, foe = m.map.spawns[1 - me.team], sg = me.team ? 1 : -1, z0 = m.map.zone, primary = me.load.primary, mine = [...m.objects.values()].filter((o) => o.owner === me.id), team = [...m.objects.values()].filter((o) => o.owner !== me.id && m.seats[o.owner].team === me.team);
     // After losing with a layout, take part of it back and try something else
     if (this.lostRounds > 0) for (const o of mine.splice(0, 2)) m.message(me, { t: 'sell', id: o.id });
     let money = me.budget, room = m.cap(me) - m.countOf(me.id);
@@ -124,7 +138,7 @@ export class Bot implements Brain {
         const n = nav.nearest(sg * this.r(50, m.map.hx * 0.72), 0, this.r(-m.map.hz + 50, m.map.hz - 50));
         if (n < 0) continue;
         const x = nav.cx(n), z = nav.cz(n), y = nav.y[n], d = dist2(x, z, z0.x, z0.z);
-        if ([...this.plan, ...mine].some((p) => dist2(p.x, p.z, x, z) < SPAN + 24)) continue;
+        if ([...this.plan, ...mine, ...team].some((p) => dist2(p.x, p.z, x, z) < SPAN + 24)) continue;
         const open = m.world.sees({ x, y: y + 60, z }, { x: z0.x, y: z0.y + 50, z: z0.z }), lane = Math.min(...nav.crit.map((c) => dist2(x, z, nav.cx(c), nav.cz(c))));
         const s = this.r(0, 60) + (kind === 'slit' || kind === 'steps' ? (open ? 200 : 0) - Math.abs(d - H * 0.55) * 0.4
           : kind === 'barrier' ? (open ? 90 : 0) - Math.abs(d - H * 0.35) * 0.3
@@ -143,19 +157,22 @@ export class Bot implements Brain {
   private build(m: Match, me: Seat) {
     const job = this.plan[0];
     if (!job) { if (!me.ready && m.left < RULES.buildTime - 4) m.message(me, { t: 'ready' }); return; }
-    if ((this.pressT -= DT) > 0) return;
-    this.pressT = this.r(0.8, 1.9) * (1.6 - this.skill.sense * 0.6);
+    if ((this.pressT -= DT) > 0 || !m.turn()) return;
+    const team = m.sizes[0] + m.sizes[1] > 2; // then one try at a time, so that many bots building don't hold the game up
+    if (!team || !this.tried) this.pressT = this.r(0.8, 1.9) * (1.6 - this.skill.sense * 0.6);
     let done = false; const ctx = m.placeCtx(me, true);
-    for (let i = 0; i < 8 && !done; i++) {
+    for (let i = this.tried; i < (team ? this.tried + 1 : 8) && !done; i++) {
       const w = i * 12, x = job.x + this.r(-w, w), z = job.z + this.r(-w, w), rot = job.rot + (i > 2 ? 3 * Math.floor(this.r(-1, 2)) : 0);
       const { ask, verdict } = snapPlacement({ kind: job.kind, x, y: 0, z, rot }, ctx);
       if (verdict.ok) done = m.place(me, ask.kind, ask.x, 0, ask.z, ask.rot);
     }
-    if (done || ++job.tries > 1) this.plan.shift();
+    if (team && !done && ++this.tried < 8) return;
+    this.tried = 0; if (done || ++job.tries > 1) this.plan.shift();
   }
+  private tried = 0;
   /** A place to wait behind one of its own gun slits or barriers. */
   private nest(m: Match, me: Seat): number {
-    const sg = me.id ? 1 : -1, own = [...m.objects.values()].filter((o) => o.owner === me.id && (o.kind === 'slit' || o.kind === 'barrier'));
+    const sg = me.team ? 1 : -1, own = [...m.objects.values()].filter((o) => o.owner === me.id && (o.kind === 'slit' || o.kind === 'barrier'));
     for (const o of own.sort((a, b) => (a.kind === 'slit' ? 0 : 1) - (b.kind === 'slit' ? 0 : 1))) {
       const a = o.rot * 15 * DEG, nx = Math.sin(a), nz = Math.cos(a), k = nx * sg >= 0 ? 1 : -1, n = m.nav.nearest(o.x + nx * k * 38, o.y, o.z + nz * k * 38, 1);
       if (n >= 0 && Math.abs(m.nav.y[n] - o.y) < 5) return n;
@@ -172,6 +189,20 @@ export class Bot implements Brain {
   }
 
   // ---------- senses ----------
+  private foe: Seat | null = null;
+  /** Against several rivals: the one to deal with now. Turning to another one costs the reaction time again. */
+  private choose(m: Match, me: Seat, only: Seat): Seat {
+    const all = m.foes(me); if (all.length < 2) return only;
+    const cur = this.foe?.ps.alive ? this.foe : null; if (cur && (this.seq + me.id * 3) % 8) return cur;
+    const p = me.ps, eye = eyePos(p), rate = (f: Seat) => {
+      const d = dist3(f.ps, p), off = Math.abs(wrap(yawTo(f.ps.x - p.x, f.ps.z - p.z) - this.yaw)), at = { x: f.ps.x, y: f.ps.y + 56 - 18 * f.ps.duck, z: f.ps.z };
+      const sees = off < 55 * DEG && m.world.sees(eye, at) && !m.smoked(eye, at);
+      return (sees ? d : 3000 + d * 0.3 + (m.tick < f.revealed ? -800 : 0)) - (f === cur ? 220 : 0);
+    };
+    let best = cur, bs = Infinity; for (const f of all) if (f.ps.alive) { const s = rate(f); if (s < bs) { bs = s; best = f; } }
+    if (best && best !== this.foe) { if (this.foe && !this.foe.ps.alive) { this.known = null; this.heard = false; this.setMood('hunt', this.r(2, 5)); } this.foe = best; this.track = []; this.visible = false; this.headOnly = this.covered = false; }
+    return best ?? only;
+  }
   private sense(m: Match, me: Seat, foe: Seat) {
     const p = me.ps, f = foe.ps, eye = eyePos(p);
     let vis = false;
@@ -194,8 +225,9 @@ export class Bot implements Brain {
     const was = this.visible;
     this.visible = ready && s.vis;
     if (this.visible) { this.known = { x: s.x, y: s.y, z: s.z, t: this.now, sure: 1 }; if (!was) { this.saw = this.now; this.aimHead = this.rand() < this.skill.head; this.burst = 0; } }
+    if (this.visible && m.sizes[me.team] > 1 && this.seq % 48 === 0 && this.rand() < 0.4 + 0.6 * this.skill.sense) m.tell(me, this.known!); // calls it out to the team
     // Doubles are believable. Better players look twice.
-    if (!this.visible) for (const e of m.ents) if ((e.k === 'decoy' || e.k === 'double') && e.o === foe.id) {
+    if (!this.visible) for (const e of m.ents) if ((e.k === 'decoy' || e.k === 'double') && m.seats[e.o].team !== me.team) {
       const at = { x: e.x, y: e.y + 50, z: e.z };
       if (Math.abs(wrap(yawTo(e.x - p.x, e.z - p.z) - this.yaw)) < 55 * DEG && e.clock > this.skill.react && m.world.sees(eye, at) && !m.smoked(eye, at)) {
         if (this.fooled !== e.id && this.tests !== e.id) { if (this.rand() > this.skill.sense * 0.6) this.fooled = e.id; else this.tests = e.id; }
@@ -223,9 +255,9 @@ export class Bot implements Brain {
   private walk(m: Match, me: Seat, goal: number, near: number): number {
     const p = me.ps, nav = m.nav;
     this.repath -= DT;
-    if (goal !== this.goal || this.pathV !== nav.version || !this.path.length || this.repath <= 0) {
-      this.goal = goal; this.pathV = nav.version; this.repath = 2;
-      this.path = nav.path(nav.nearest(p.x, p.y, p.z), goal, this.regionCost(m)) ?? []; this.pi = 0;
+    if ((goal !== this.goal || this.pathV !== nav.version || !this.path.length || this.repath <= 0) && m.turn()) {
+      this.goal = goal; this.pathV = nav.version; const team = m.sizes[0] + m.sizes[1] > 2; this.repath = team ? 3.5 : 2;
+      this.path = nav.path(nav.nearest(p.x, p.y, p.z), goal, this.regionCost(m), team ? 1.6 : 1) ?? []; this.pi = 0;
     }
     if (!this.path.length) return 0;
     while (this.pi < this.path.length - 1 && dist2(p.x, p.z, nav.cx(this.path[this.pi]), nav.cz(this.path[this.pi])) < 20 && Math.abs(nav.y[this.path[this.pi]] - p.y) < 40) this.pi++;
@@ -298,7 +330,8 @@ export class Bot implements Brain {
     return { y: this.yaw, p: 0 };
   }
 
-  private fightRound(m: Match, me: Seat, foe: Seat): number {
+  private fightRound(m: Match, me: Seat, only: Seat): number {
+    const foe = this.choose(m, me, only);
     const p = me.ps, sk = this.skill, w = weaponOf(p), st = STYLE[w.id];
     this.sense(m, me, foe);
     this.moodT -= DT; this.gadT -= DT; this.jumpT -= DT; this.slideT -= DT; this.rest -= DT;
@@ -307,29 +340,31 @@ export class Bot implements Brain {
     let b = 0;
 
     // --- decide ---
-    const urgent = m.zoneOpen && (m.zone[foe.id] > 1.2 || m.left < 22);
+    const urgent = m.zoneOpen && (m.zone[foe.team] > 1.2 || m.left < 22);
     if (this.visible) {
       const losing = low && foe.ps.hp > p.hp + 25;
       if (this.mood !== 'cover' && this.mood !== 'fight') this.setMood('fight', 9);
       if (this.mood === 'fight' && (losing || (empty && dist > 260)) && this.rand() < sk.sense * 0.05) { const c = this.findCover(m, me, { x: k!.x, y: k!.y + 60, z: k!.z }, 320); if (c >= 0) { this.setMood('cover', 2.2); this.goal = c; } }
     } else if (this.mood === 'fight' && fresh > 0.5) {
-      if ((low || p.ammo[p.slot] < w.mag * 0.4) && this.rand() < sk.sense) { const c = this.findCover(m, me, { x: k!.x, y: k!.y + 60, z: k!.z }, 280); this.setMood('cover', 2); this.goal = c; }
+      if (k && (low || p.ammo[p.slot] < w.mag * 0.4) && this.rand() < sk.sense) { const c = this.findCover(m, me, { x: k.x, y: k.y + 60, z: k.z }, 280); this.setMood('cover', 2); this.goal = c; }
       else if (this.rand() < 0.4 * sk.sense) this.setMood('hold', this.r(1, 2.4)); else this.setMood('hunt', 6);
     }
-    if (!this.visible && m.zoneOpen && this.mood !== 'zone' && this.mood !== 'cover' && (urgent || this.moodT <= 0)) this.setMood('zone', 6);
+    // Two in the zone are enough. The others keep watch around it, unless time is nearly up
+    const held = m.sizes[me.team] > 2 && m.left > 8 && m.seats.filter((s) => s !== me && s.team === me.team && m.inZone(s.ps)).length >= 2;
+    if (!this.visible && m.zoneOpen && !held && this.mood !== 'zone' && this.mood !== 'cover' && (urgent || this.moodT <= 0)) this.setMood('zone', 6);
     // A new sound: listen and hold an angle, go around, or push
-    if (this.heard) {
+    if (this.heard && k) {
       this.heard = false;
       if (!this.visible && !m.zoneOpen && this.mood !== 'cover' && dist > 260) {
         const roll = this.rand();
         if (roll < 0.55 * sk.sense) this.setMood('hold', this.r(2, 5.5));
-        else if (roll < 0.85 * sk.sense) { this.avoid = { x: k!.x, z: k!.z, t: this.now + 6 }; this.setMood('hunt', 7); }
+        else if (roll < 0.85 * sk.sense) { this.avoid = { x: k.x, z: k.z, t: this.now + 6 }; this.setMood('hunt', 7); }
         else this.setMood('hunt', 6);
       }
     }
     if (this.moodT <= 0 && !this.visible) {
       if (this.mood === 'cover') this.setMood(this.rand() < 0.5 ? 'hold' : 'hunt', this.r(1.2, 3));
-      else if (this.mood === 'hold') this.setMood(m.zoneOpen ? 'zone' : 'hunt', 7);
+      else if (this.mood === 'hold') this.setMood(m.zoneOpen && !held ? 'zone' : 'hunt', 7);
       else this.setMood(this.rand() < 0.22 * sk.sense ? 'hold' : 'hunt', this.r(3, 6));
     }
 
@@ -420,16 +455,16 @@ export class Bot implements Brain {
       // Opening: most rounds start by taking a position and watching before moving on
       if (this.opening < 0.62 * sk.sense + 0.1 && this.mood === 'hunt' && !k && m.phase === 'live') {
         if (this.post < 0 && this.rand() < sk.sense * 0.7) this.post = this.nest(m, me);
-        if (this.post < 0) { const c = m.nav.crit, sg = me.id ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > m.map.hx * 0.16 && x < m.map.hx * 0.72) this.post = n; } }
+        if (this.post < 0) { const c = m.nav.crit, sg = me.team ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > m.map.hx * 0.16 && x < m.map.hx * 0.72) this.post = n; } }
         goal = this.post; if (goal < 0 || dist2(m.nav.cx(goal), m.nav.cz(goal), p.x, p.z) < 40) { this.opening = 1; this.post = -1; this.setMood('hold', this.r(2.5, 7)); return b; }
-      } else      if (this.mood === 'zone') { const z = m.map.zone; goal = nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }
+      } else      if (this.mood === 'zone') { const z = m.map.zone; const n = m.sizes[me.team], a = me.id * 2.4; goal = n > 1 ? nav.nearest(z.x + Math.cos(a) * 58, z.y, z.z + Math.sin(a) * 58) : nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }
       else if (k && fresh < 7) goal = nav.nearest(k.x, k.y, k.z);
       else if (goal < 0 || !this.path.length) goal = this.patrol(m, me);
       if (this.mood === 'zone' && inZone) { this.peekT -= DT; if (this.peekT <= 0) { this.peekT = this.r(0.6, 1.6); this.glance = this.r(-2.5, 2.5); this.glanceT = 0.44; this.strafe *= -1; } b |= this.brake(me) | (sk.sense > 0.5 ? B.CROUCH : 0); }
       else {
         b |= this.walk(m, me, goal, 30);
         const close = k !== null && fresh < 5 && dist < 520;
-        const ownHalf = (me.id ? 1 : -1) * p.x > m.map.hx * 0.22;
+        const ownHalf = (me.team ? 1 : -1) * p.x > m.map.hx * 0.22;
         if (urgent || (!close && (ownHalf || sk.sense < 0.4 || this.styleBias > 0.12))) b |= B.SPRINT;
         else if (sk.sense > 0.8 && dist < 300 && fresh < 2.5) b |= B.CROUCH;
         else if (sk.sense > 0.5 && close && !m.zoneOpen) b |= B.WALK; // quiet approach
@@ -461,9 +496,9 @@ export class Bot implements Brain {
   private leanSide = 0; private leanT = 0;
 
   private patrol(m: Match, me: Seat): number {
-    const c = m.nav.crit, sg = me.id ? -1 : 1;
+    const c = m.nav.crit, sg = me.team ? -1 : 1;
     for (let i = 0; i < 12; i++) { const n = c[Math.floor(this.rand() * c.length)]; const x = m.nav.cx(n) * sg; if (x > (this.now % 60 < 30 ? -0.13 : -0.4) * m.map.hx && x < m.map.hx * 0.8 && dist2(m.nav.cx(n), m.nav.cz(n), me.ps.x, me.ps.z) > 180) return n; }
-    return m.nav.start[1 - me.id];
+    return m.nav.start[1 - me.team];
   }
 
   private pickSlot(me: Seat, dist: number): number {
@@ -510,7 +545,7 @@ export class Bot implements Brain {
         if (!b ? this.mood === 'hunt' && p.ground && fresh < 6 && dist < 650 && !this.visible : low && hurt && dist2(p.x, p.z, b.x, b.z) > 220 && !m.world.sees({ x: b.x, y: b.y + 50, z: b.z }, { x: foe.ps.x, y: foe.ps.y + 60, z: foe.ps.z })) { press(i, 2); return this.key; }
       }
       if (g === 'gravity' && this.visible && dist < 480 && dist > 200 && STYLE[p.weapons[p.slot]].still) { press(i, 6); return this.key; }
-      if (g === 'scanner' && !this.visible && (m.ents.some((e) => e.o === foe.id && (e.k === 'sensor' || e.k === 'decoy' || e.k === 'double' || e.k === 'beacon')) || (this.mood === 'zone' && this.rand() < 0.05))) { press(i, 6); return this.key; }
+      if (g === 'scanner' && !this.visible && (m.ents.some((e) => m.seats[e.o].team !== me.team && (e.k === 'sensor' || e.k === 'decoy' || e.k === 'double' || e.k === 'beacon')) || (this.mood === 'zone' && this.rand() < 0.05))) { press(i, 6); return this.key; }
       if (g === 'pad' && this.mood === 'hunt' && p.ground && fresh > 6 && this.path.length - this.pi > 24 && this.rand() < 0.1) { press(i, 10); return this.key; }
     }
     if (p.ult >= RULES.ultRounds) {

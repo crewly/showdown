@@ -112,7 +112,7 @@ export class Drill extends Match {
   private back = 0;
   protected override endRound(win: number) { if (this.seats.every((s) => s.ps.alive)) this.won = win; } // a kill does not end practice, a captured zone is noted
   override damage(to: Seat, by: Seat | null, amt: number, w: string, head: boolean, x: number, y: number, z: number) { super.damage(to, by, to === this.me && by !== to ? amt * (by ? this.soft : 1) : amt, w, head, x, y, z); }
-  override rival(s: Seat): Rival | null { return s === this.me && !this.here ? null : super.rival(s); }
+  override rival(s: Seat, f?: Seat): Rival | null { return s === this.me && !this.here ? null : super.rival(s, f); }
   override message(s: Seat, m: ClientMsg) {
     if (this.lesson.free && m?.t === 'load') { const l = validLoadout(m.l); if (l) { s.load = l; this.equip(s); } return; }
     if (this.lesson.free && m?.t === 'char') { s.char = m.char; this.equip(s); this.seatsChanged(); return; }

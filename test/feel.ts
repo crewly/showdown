@@ -12,7 +12,7 @@ import { PRIMARIES, SIDEARMS, WEAPONS, type WeaponId } from '../shared/weapons.t
 import { boxBrush, World } from '../shared/world.ts';
 
 const flat = () => { const w = new World(); w.statics = [boxBrush(0, -16, 0, 20000, 16, 20000)]; return w; };
-const env = (world: World): StepEnv => ({ world, fields: [], other: null, armed: true, frozen: false });
+const env = (world: World): StepEnv => ({ world, fields: [], others: [], armed: true, frozen: false });
 const who = (primary: WeaponId = 'carbine', char: CharId = 'mason', side: WeaponId = 'pistol') => { const p = newPlayer(char, primary, side, ['wall', 'smoke']); p.y = 0.05; p.settle = 9; return p; };
 const speed = (p: PState) => Math.hypot(p.vx, p.vz);
 let seq = 0;

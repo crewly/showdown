@@ -24,6 +24,7 @@ export class Nav {
     this.ox = -map.hx + CELL / 2; this.oz = -map.hz + CELL / 2;
     this.count = this.nx * this.nz * LAYERS;
     this.y = new Float32Array(this.count); this.ok = new Uint8Array(this.count);
+    this.px = new Float64Array(this.count); this.pz = new Float64Array(this.count); for (let n = 0; n < this.count; n++) { const c = Math.floor(n / LAYERS); this.px[n] = this.ox + (c % this.nx) * CELL; this.pz[n] = this.oz + Math.floor(c / this.nx) * CELL; }
     this.lost = new Uint8Array(this.count); this.walk = new Float32Array(this.count).fill(-1);
     this.seen = new Int32Array(this.count); this.dist = new Int32Array(this.count); this.queue = new Int32Array(this.count);
     for (let i = 0; i < this.nx * this.nz; i++) this.compute(i, []);
@@ -36,8 +37,9 @@ export class Nav {
     this.baseDist = this.seen[this.start[1]] === this.stamp ? this.dist[this.start[1]] : 0;
   }
 
-  cx(n: number) { return this.ox + (Math.floor(n / LAYERS) % this.nx) * CELL; }
-  cz(n: number) { return this.oz + Math.floor(Math.floor(n / LAYERS) / this.nx) * CELL; }
+  private px!: Float64Array; private pz!: Float64Array; // worked out once, since searching for a path asks for them all the time
+  cx(n: number) { return this.px[n]; }
+  cz(n: number) { return this.pz[n]; }
 
   /** Works out the floors of one column of the grid. */
   private compute(cell: number, extra: Brush[]) {
@@ -179,11 +181,11 @@ export class Nav {
     return best;
   }
 
-  private g: Float32Array | null = null; private from!: Int32Array; private mark!: Int32Array; private run = 0;
-  /** A* for bots. cost adds to each cell, for example to stay out of sight. Allows drops and jumps. */
-  path(a: number, b: number, cost: (n: number) => number): number[] | null {
+  private g: Float32Array | null = null; private done!: Uint8Array; private from!: Int32Array; private mark!: Int32Array; private run = 0;
+  /** haste above 1 searches less and settles for a way that is nearly the best. A* for bots. cost adds to each cell, for example to stay out of sight. Allows drops and jumps. */
+  path(a: number, b: number, cost: (n: number) => number, haste = 1): number[] | null {
     if (a < 0 || b < 0) return null;
-    if (!this.g) { this.g = new Float32Array(this.count); this.from = new Int32Array(this.count); this.mark = new Int32Array(this.count); }
+    if (!this.g) { this.g = new Float32Array(this.count); this.from = new Int32Array(this.count); this.mark = new Int32Array(this.count); this.done = new Uint8Array(this.count); }
     const g = this.g, from = this.from, mark = this.mark, run = ++this.run;
     const heap: number[] = [], key: number[] = [];
     const push = (n: number, f: number) => {
@@ -201,8 +203,8 @@ export class Nav {
       return top;
     };
     const bx = this.cx(b), bz = this.cz(b);
-    const h = (n: number) => Math.hypot(this.cx(n) - bx, this.cz(n) - bz) / CELL;
-    const done = new Uint8Array(this.count);
+    const h = (n: number) => Math.hypot(this.cx(n) - bx, this.cz(n) - bz) / CELL * haste;
+    const done = this.done.fill(0);
     g[a] = 0; mark[a] = run; from[a] = -1; push(a, h(a));
     while (heap.length) {
       const n = pop();

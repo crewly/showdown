@@ -1,17 +1,18 @@
 // The referee. It owns the real state of a match and never trusts a client. The same class runs in the
 // Node server for online matches and inside the browser for matches against a bot.
-import { DEFAULT_BUILD, DT, HULL, MOVE, RULES, TICK } from './config.ts';
+import { DEFAULT_BUILD, DT, helped, HULL, MOVE, RULES, shareOf, TICK, type Sizes } from './config.ts';
 import { CHARACTERS, CHAR_IDS, type CharId } from './characters.ts';
 import { BREACH_R, GADGETS, GRAV_R, SENSOR_R, SMOKE_R, type GadgetId } from './gadgets.ts';
 import { hitBody, sphere, type Part } from './hit.ts';
-import { MAPS, worldFor, type MapDef } from './maps.ts';
+import { worldFor, type MapDef } from './maps.ts';
+import { arenaFor, spawnAt } from './maps-large.ts';
 import { clamp, dirFrom, dist3, lerp, DEG, rng, wrap, type V3 } from './math.ts';
 import { Nav } from './nav.ts';
 import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, eyePos, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
-import { VERSION } from './protocol.ts';
+import { packRival, VERSION } from './protocol.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
 import { validWorn } from './skins.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
@@ -23,14 +24,19 @@ export interface Ent {
   t: number; st: number; gad?: GadgetId; ps?: PState; dmg?: number; bounces?: number; maxBounces?: number; clock: number;
 }
 export interface Seat {
-  id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
+  id: number; team: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
   hist: { k: number; x: number; y: number; z: number; duck: number; lean: number; yaw: number }[];
-  score: number; budget: number; kept: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
+  score: number; // rounds won by this player's team, the same for everyone on it
+  budget: number; kept: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
   send: (m: ServerMsg) => void; revealed: number; jammed: number; teleAt: number; placeCredit: number; burnt: number;
-  stats: { shots: number; hits: number; damage: number; heads: number };
+  stats: { shots: number; hits: number; damage: number; heads: number; kills: number; down: number };
 }
+const noStats = (): Seat['stats'] => ({ shots: 0, hits: 0, damage: 0, heads: 0, kills: 0, down: 0 });
+/** For seats that nobody listens to, such as bots. The referee then skips working out what they could see. */
+export const NOBODY = () => {};
 export interface Brain { think(m: Match, me: Seat, foe: Seat): Cmd; hear(x: number, y: number, z: number): void; hurt(x: number, z: number): void; phase(m: Match, me: Seat): void }
-export interface MatchOpts { map: string; rounds: number; build?: number; seed?: number; code?: string; snapEvery?: number; tunable?: boolean; onDone?: (win: number) => void }
+export interface MatchOpts { map: string; sizes?: Sizes; // players on each team
+  rounds: number; build?: number; seed?: number; code?: string; snapEvery?: number; tunable?: boolean; onDone?: (win: number) => void }
 
 export const DEFAULT_LOADOUT: Loadout = { primary: 'carbine', side: 'revolver', gad: ['wall', 'smoke'] };
 const tr = newTrace(), tr2 = newTrace();
@@ -51,34 +57,58 @@ export class Match {
   tick = 0; phase: Phase = 'wait'; left = 0; round = 0; zone: [number, number] = [0, 0]; zoneOpen = false; over = 0;
   fields: Field[] = []; rand: () => number; log: ((s: string) => void) | null = null; history: { win: number; why: string; time: number }[] = [];
   private blasts: { at: number; o: Placed; by: Seat | null }[] = [];
-  private nextId = 1; private brushes = new Map<number, Brush[]>();
+  get sizes(): Sizes { return this.opts.sizes ?? [1, 1]; }
+  /** Bots share the slow thinking, such as finding a way or trying out a piece: in team matches one of them gets a turn per tick. */
+  turn() { return this.sizes[0] + this.sizes[1] < 3 || this.turns-- > 0; }
+  private turns = 1; private nextId = 1; private brushes = new Map<number, Brush[]>();
 
   constructor(public opts: MatchOpts) {
-    this.map = (MAPS[opts.map] ?? MAPS.kiln)(); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world);
+    this.map = arenaFor(opts.map, this.sizes); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world);
     this.rand = rng(opts.seed ?? Math.floor(Math.random() * 2 ** 31));
   }
 
-  join(name: string, char: CharId, send: (m: ServerMsg) => void, brain: Brain | null = null, load: Loadout = DEFAULT_LOADOUT): Seat {
+  join(name: string, char: CharId, send: (m: ServerMsg) => void, brain: Brain | null = null, load: Loadout = DEFAULT_LOADOUT, team = this.emptier()): Seat {
     const id = this.seats.length;
     if (!CHAR_IDS.includes(char)) char = 'vex';
     const s: Seat = {
-      ult: 0, ultAt: 0, seen: 0, touch: false,
-      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0, kept: 0,
-      ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, burnt: 0, stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
+      ult: 0, ultAt: 0, seen: [], touch: false, watch: -1, held: 0,
+      id, team, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0, kept: 0,
+      ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, burnt: 0, stats: noStats(),
     };
     this.seats.push(s);
     this.spawn(s);
     return s;
   }
-  begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
-  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
+  // ---------- teams ----------
+  team(t: number) { return this.seats.filter((s) => s.team === t); }
+  /** Everyone on the other side. */
+  foes(s: Seat) { return this.seats.filter((o) => o.team !== s.team); }
+  get complete() { return this.seats.length >= this.sizes[0] + this.sizes[1]; }
+  hasRoom(t: number) { return this.team(t).length < this.sizes[t]; }
+  /** The team a newcomer joins: the one with fewer players, as long as it has room. */
+  private emptier() { const [a, b] = [0, 1].map((t) => this.team(t).length); return !this.hasRoom(0) ? 1 : !this.hasRoom(1) ? 0 : b < a ? 1 : 0; }
+  /** Somebody left before the match began. */
+  drop(s: Seat) { if (this.phase !== 'wait') return; this.seats = this.seats.filter((o) => o !== s); this.seats.forEach((o, i) => { o.id = i; this.spawn(o); }); for (const o of this.seats) this.sendFull(o); }
+  /** Another player takes over a seat, in the middle of a match too. Their own fighter and weapons come with the next round. */
+  replace(s: Seat, by: { name: string; char?: CharId; load?: Loadout; brain: Brain | null; send: Seat['send'] }) {
+    s.name = String(by.name).slice(0, 16) || 'Player'; s.brain = by.brain; s.send = by.send; s.queue = []; s.ack = 0; s.online = true; s.ev = []; s.ready = s.again = false;
+    if (by.load) s.load = by.load; if (by.char && CHAR_IDS.includes(by.char)) s.next = by.char;
+  }
+  begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = noStats(); } this.clearAll(); this.nextRound(); }
+  info(): SeatInfo[] { return this.seats.map((s) => ({ team: s.team, kills: s.stats.kills, down: s.stats.down, dealt: s.stats.damage, name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
   /** How many placed objects this player may keep. */
   /** Pieces a player may have. Whoever caught up on score keeps the extra one they already own. */
-  cap(s: Seat) { return Math.max(RULES.maxObjects + (this.behind(s) ? 1 : 0), s.kept); }
-  private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', v: VERSION, you: s.id, map: this.map.id, rounds: this.opts.rounds, build: this.every, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  cap(s: Seat) { return Math.max(shareOf(this.sizes[s.team]).pieces + (this.behind(s) ? 1 : 0), s.kept); }
+  /** Does this player get the help for a team that is behind? In a big team only the first two do. */
+  private behind(s: Seat) { const f = this.seats.find((o) => o.team !== s.team), n = this.sizes[s.team]; return !!f && s.score < f.score && (n < 3 || this.team(s.team).indexOf(s) < helped(n)); }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', v: VERSION, you: s.id, sizes: this.sizes, map: this.map.id, rounds: this.opts.rounds, build: this.every, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
   seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
-  foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
+  /** The rival that matters most to this player: the nearest one alive. With one on each side, always the same one. */
+  foe(s: Seat): Seat | undefined {
+    let best: Seat | undefined, bd = Infinity;
+    for (const o of this.seats) if (o.team !== s.team) { const d = dist3(o.ps, s.ps) + (o.ps.alive ? 0 : 1e6); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
 
   // ---------- messages ----------
   message(s: Seat, m: ClientMsg) {
@@ -100,9 +130,10 @@ export class Match {
           if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
-      case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
+      case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.complete && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
       case 'char': if ((this.phase === 'done' || this.phase === 'wait') && CHAR_IDS.includes(m.char)) { s.char = m.char; this.seatsChanged(); } return;
       case 'again': if (this.phase === 'done') { s.again = true; for (const o of this.seats) if (o.brain) o.again = true; if (this.seats.every((a) => a.again)) this.begin(); else this.seatsChanged(); } return;
+      case 'team': if (this.phase === 'wait' && this.hasRoom(1 - s.team)) { s.team = 1 - s.team; this.spawn(s); for (const o of this.seats) this.sendFull(o); } return;
       case 'ping': s.send({ t: 'pong', c: m.c }); return;
       case 'tune': if (this.opts.tunable && m.move && typeof m.move === 'object') applyMove(m.move); return;
     }
@@ -110,7 +141,7 @@ export class Match {
 
   // ---------- building ----------
   placeCtx(s: Seat, building: boolean): PlaceCtx {
-    return { map: this.map, world: this.world, nav: this.nav, owner: s.id, from: s.ps, players: this.seats.filter((a) => a.ps.alive).map((a) => a.ps), keepClear: this.keepClear(), building };
+    return { map: this.map, world: this.world, nav: this.nav, owner: s.id, side: s.team, from: s.ps, players: this.seats.filter((a) => a.ps.alive).map((a) => a.ps), keepClear: this.keepClear(), building };
   }
   keepClear() { return this.ents.filter((e) => e.k === 'beacon' || e.k === 'pad' || e.k === 'double').map((e) => ({ x: e.x, y: e.y, z: e.z, r: 34 })); }
   countOf(id: number) { let n = 0; for (const o of this.objects.values()) if (o.owner === id && !o.until) n++; return n; }
@@ -177,7 +208,7 @@ export class Match {
       const k = 1 - l / DRUM.radius;
       s.burnt = this.tick + DRUM.again * TICK;
       p.vx += ((to.x - at.x) / (l || 1)) * 380 * k; p.vz += ((to.z - at.z) / (l || 1)) * 380 * k; p.vy += 160 * k; p.ground = false;
-      this.damage(s, by, DRUM.damage * Math.min(1, k * 1.6) * (s.id === o.owner ? DRUM.own : 1), 'drum', false, at.x, at.y, at.z);
+      this.damage(s, by, DRUM.damage * Math.min(1, k * 1.6) * (s.team === this.seats[o.owner].team ? DRUM.own : 1), 'drum', false, at.x, at.y, at.z);
     }
     for (const q of [...this.objects.values()]) { const l = Math.hypot(q.x - at.x, q.y + OBJECTS[q.kind].h / 2 - at.y, q.z - at.z); if (l < DRUM.radius) this.hurtObject(q.id, DRUM.objects * (1 - l / DRUM.radius), by); }
     this.fx('boom', o.owner, at.x, at.y, at.z); this.noise(at.x, at.y, at.z, 3000, by?.id ?? o.owner);
@@ -191,9 +222,10 @@ export class Match {
     s.ps = p;
   }
   protected spawn(s: Seat) {
-    const a = this.map.spawns[s.id];
+    const team = this.team(s.team), a = spawnAt(this.map, s.team, team.indexOf(s), Math.max(team.length, this.sizes[s.team]));
+    if (s.next) { s.char = s.next; s.next = undefined; }
     s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.act = null; s.revealed = s.jammed = s.teleAt = s.scan = s.burnt = 0;
+    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = []; s.watch = -1; s.hist = []; s.act = null; s.revealed = s.jammed = s.teleAt = s.scan = s.burnt = 0;
   }
   protected setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
   overtime = false; // tied one win short of the match. The arena starts empty again
@@ -216,7 +248,7 @@ export class Match {
     for (const o of this.objects.values()) if (o.hp < o.max) { o.hp = o.max; this.all({ k: 'objh', id: o.id, hp: o.hp }); }
     for (const s of this.seats) {
       // Never below zero: somebody no longer behind on score can own more than the normal budget, and must be able to move it
-      s.budget = Math.max(0, Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0) - this.worth(s.id)); s.kept = this.countOf(s.id);
+      s.budget = Math.max(0, Math.round(shareOf(this.sizes[s.team]).budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0) - this.worth(s.id)); s.kept = this.countOf(s.id);
       this.spawn(s);
     }
     this.setPhase('build', RULES.buildTime);
@@ -226,28 +258,29 @@ export class Match {
     for (const s of this.seats) this.spawn(s);
     this.setPhase('count', RULES.liveCountdown + look);
   }
+  /** win is a team, or -1 for a draw. */
   protected endRound(win: number, why: string) {
     if (this.phase !== 'live') return;
-    if (win >= 0) this.seats[win].score++;
+    for (const s of this.seats) if (s.team === win) s.score++;
     for (const s of this.seats) s.ult = Math.min(RULES.ultRounds, s.ult + 1);
     this.history.push({ win, why, time: RULES.roundTime - this.left + this.over });
     this.all({ k: 'round', win, why });
     this.setPhase('over', RULES.roundEndTime); this.seatsChanged();
   }
-  forfeit(s: Seat) { const w = 1 - s.id; if (this.phase === 'done' || !this.seats[w]) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); this.seats[w].score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
+  forfeit(s: Seat) { const w = 1 - s.team; if (this.phase === 'done' || !this.team(w).length) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); for (const o of this.team(w)) o.score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
   /** Rounds from one build phase to the next. */
   get every() { return this.opts.build ?? DEFAULT_BUILD; }
   need() { return Math.ceil(this.opts.rounds / 2); }
 
   // ---------- main loop ----------
   step() {
-    this.tick++;
-    if (this.seats.length < 2) { this.flush(); return; }
-    if (this.phase !== 'done' && this.phase !== 'wait') this.left -= DT;
+    this.tick++; this.turns = 1;
+    if (!this.complete || this.phase === 'wait') { this.flush(); return; }
+    if (this.phase !== 'done') this.left -= DT;
     if (this.phase === 'build' && this.left <= 0) this.startLive(RULES.revealTime);
     else if (this.phase === 'count' && this.left <= 0) this.setPhase('live', RULES.roundTime);
     else if (this.phase === 'over' && this.left <= 0) {
-      if (this.seats.some((s) => s.score >= this.need())) { this.setPhase('done', 0); this.seatsChanged(); this.opts.onDone?.(this.seats[0].score > this.seats[1].score ? 0 : 1); }
+      if (this.seats.some((s) => s.score >= this.need())) { this.setPhase('done', 0); this.seatsChanged(); this.opts.onDone?.(this.seats.find((s) => s.score >= this.need())!.team); }
       else this.nextRound();
     }
     this.fields = [];
@@ -257,7 +290,7 @@ export class Match {
     this.held = [];
     for (const s of this.tick & 1 ? this.seats : [...this.seats].reverse()) {
       s.placeCredit = Math.min(5, s.placeCredit + DT * 5);
-      if (s.brain) s.queue.push(s.brain.think(this, s, this.seats[1 - s.id]));
+      if (s.brain) s.queue.push(s.brain.think(this, s, this.foe(s)!));
       s.credit = Math.min(16, s.credit + 1);
       while (s.queue.length && s.credit >= 1) { s.credit--; this.run(s, s.queue.shift()!); }
     }
@@ -275,14 +308,14 @@ export class Match {
   }
 
   env(s: Seat): StepEnv {
-    const f = this.foe(s);
-    return { world: this.world, fields: this.fields, other: f && f.ps.alive ? f.ps : null, armed: this.phase === 'live', frozen: this.phase === 'build' || this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' };
+    return { world: this.world, fields: this.fields, others: this.seats.filter((o) => o !== s && o.ps.alive).map((o) => o.ps), armed: this.phase === 'live', frozen: this.phase === 'build' || this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' };
   }
 
   private run(s: Seat, c: Cmd) {
     s.ack = c.s;
     const p = s.ps;
-    if (!p.alive) return;
+    if (!p.alive) { if (c.b & ~s.held & B.FIRE) this.watchNext(s); s.held = c.b; return; }
+    s.held = c.b;
     const out = newOut();
     stepPlayer(p, c, this.env(s), out);
     const quiet = CHARACTERS[s.char].mods.stepRange ?? 1;
@@ -311,70 +344,72 @@ export class Match {
 
   private fire(s: Seat, c: Cmd) {
     const p = s.ps, w = weaponOf(p), rad = currentSpread(p);
-    const eye = eyePos(p), foe = this.seats[1 - s.id];
+    const eye = eyePos(p);
     if (w.id === 'ricochet') {
       const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand())), disc = w.disc ?? DISC;
       this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * disc.speed, vy: d.y * disc.speed, vz: d.z * disc.speed, t: DISC.life, dmg: w.damage, bounces: 0, maxBounces: disc.bounces });
       this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: [] });
     } else {
-      const at = this.where(foe, c.v), rays: number[][] = [];
-      let dmg = 0, head = false, hx = 0, hy = 0, hz = 0, decoy = false;
+      const marks = this.foes(s).filter((f) => f.ps.alive).map((f) => ({ seat: f, at: this.where(f, c.v) })), rays: number[][] = [], hurt = new Map<Seat, { dmg: number; head: boolean; at: number[] }>();
+      let decoy: number[] | null = null;
       for (let i = 0; i < w.pellets; i++) {
         const d = shotDir(p, w.pellets > 1 ? (i / w.pellets) * 6.283 * 2.4 + this.rand() * 0.6 : this.rand() * 6.283, rad * (w.pellets > 1 ? Math.sqrt((i + this.rand()) / w.pellets) : Math.sqrt(this.rand())));
-        const r = this.ray(s, eye, d, w, foe.ps.alive ? at : null);
+        const r = this.ray(s, eye, d, w, marks);
         rays.push(r.ray);
-        if (r.part) {
-          if (w.id === 'blade') { const f = dirFrom(foe.ps.yaw, 0); if (f.x * d.x + f.z * d.z > 0.4) r.dmg *= 2; }
-          dmg += r.dmg; head ||= r.part === 'head'; [hx, hy, hz] = r.ray; if (r.decoy) decoy = true;
+        if (r.decoy) decoy = r.ray;
+        if (r.hit) {
+          if (w.id === 'blade') { const f = dirFrom(r.hit.ps.yaw, 0); if (f.x * d.x + f.z * d.z > 0.4) r.dmg *= 2; }
+          const h = hurt.get(r.hit) ?? { dmg: 0, head: false, at: r.ray }; h.dmg += r.dmg; h.head ||= r.part === 'head'; h.at = r.ray; hurt.set(r.hit, h);
         }
       }
       this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: rays, ...(w.quiet && { quiet: true }) });
       s.stats.shots++;
-      if (decoy) s.ev.push({ k: 'hit', amt: 0, head: false, x: hx, y: hy, z: hz, kill: false, decoy: true });
-      else if (dmg > 0) { s.stats.hits++; if (head) s.stats.heads++; this.damage(foe, s, dmg, w.id, head, hx, hy, hz); }
+      if (decoy) s.ev.push({ k: 'hit', amt: 0, head: false, x: decoy[0], y: decoy[1], z: decoy[2], kill: false, decoy: true });
+      else if (hurt.size) { s.stats.hits++; if ([...hurt.values()].some((h) => h.head)) s.stats.heads++; for (const [f, h] of hurt) this.damage(f, s, h.dmg, w.id, h.head, h.at[0], h.at[1], h.at[2]); }
     }
     this.noise(p.x, p.y, p.z, w.id === 'blade' ? 200 : w.noise ?? 2500, s.id);
     applyKick(p, c.s);
   }
 
-  /** Follows one bullet through whatever it can pass. */
-  private ray(s: Seat, o: V3, d: V3, w: WeaponDef, foe: { x: number; y: number; z: number; duck: number; lean: number; yaw: number } | null) {
+  /** Follows one bullet through whatever it can pass. Teammates and their gadgets are not in its way. */
+  private ray(s: Seat, o: V3, d: V3, w: WeaponDef, marks: { seat: Seat; at: { x: number; y: number; z: number; duck: number; lean: number; yaw: number } }[]) {
     let power = 1, pen = w.pen, from = 0;
     const skip = new Set<number>(), range = w.range;
     for (let pass = 0; pass < 4; pass++) {
       const t = this.world.trace(o.x + d.x * from, o.y + d.y * from, o.z + d.z * from, o.x + d.x * range, o.y + d.y * range, o.z + d.z * range, 0, 0, tr, (b) => bulletFilter(b) && !(b.obj && skip.has(b.obj)));
       const wall = t.solid ? from : from + (range - from) * t.t, brush = t.brush, nx = t.nx, ny = t.ny, nz = t.nz;
       const end = (l: number, m: number) => [o.x + d.x * l, o.y + d.y * l, o.z + d.z * l, nx, ny, nz, m].map(n2);
-      const b = foe ? hitBody(o, d, foe) : { t: Infinity, part: 'body' as Part };
+      let b = { t: Infinity, part: 'body' as Part }, hit: Seat | null = null;
+      for (const q of marks) { const h = hitBody(o, d, q.at); if (h.t < b.t) { b = h; hit = q.seat; } }
       // Gadgets and doubles can be shot
       let ent: Ent | null = null, et = Math.min(wall, b.t);
       for (const e of this.ents) {
-        if (e.o === s.id && e.k !== 'breach') continue;
+        if (this.seats[e.o].team === s.team && e.k !== 'breach') continue;
         const q = e.k === 'decoy' || e.k === 'double' ? hitBody(o, d, { x: e.x, y: e.y, z: e.z, duck: 0 }).t
           : e.k === 'sensor' || e.k === 'dart' || e.k === 'breach' ? sphere(o, d, e.x, e.y, e.z, 7) : e.k === 'beacon' || e.k === 'pad' ? sphere(o, d, e.x, e.y + 5, e.z, 12) : Infinity;
         if (q < et) { et = q; ent = e; }
       }
-      if (ent) { this.popEnt(ent); const isD = ent.k === 'decoy' || ent.k === 'double'; return { ray: end(et, 3), dmg: 0, part: (isD ? 'body' : null) as Part | null, decoy: isD }; }
+      if (ent) { this.popEnt(ent); const isD = ent.k === 'decoy' || ent.k === 'double'; return { ray: end(et, 3), dmg: 0, part: (isD ? 'body' : null) as Part | null, hit: null, decoy: isD }; }
       if (b.t < wall) {
         const mul = b.part === 'head' ? w.head : b.part === 'leg' ? w.leg : 1;
-        return { ray: end(b.t, 2), dmg: w.damage * mul * power * falloff(w, b.t), part: b.part as Part | null, decoy: false };
+        return { ray: end(b.t, 2), dmg: w.damage * mul * power * falloff(w, b.t), part: b.part as Part | null, hit, decoy: false };
       }
-      if (!brush || t.t >= 1) return { ray: end(wall, 0), dmg: 0, part: null, decoy: false };
-      if (!brush.obj) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
+      if (!brush || t.t >= 1) return { ray: end(wall, 0), dmg: 0, part: null, hit: null, decoy: false };
+      if (!brush.obj) return { ray: end(wall, 1), dmg: 0, part: null, hit: null, decoy: false };
       const obj = this.objects.get(brush.obj);
-      if (!obj) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
+      if (!obj) return { ray: end(wall, 1), dmg: 0, part: null, hit: null, decoy: false };
       const need = OBJECTS[obj.kind].pen;
       this.hurtObject(obj.id, w.damage * w.objMul * power * falloff(w, wall), s);
-      if (pen < need) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
+      if (pen < need) return { ray: end(wall, 1), dmg: 0, part: null, hit: null, decoy: false };
       pen -= need; power *= 0.65; skip.add(brush.obj); from = wall + 0.1;
     }
-    return { ray: [o.x + d.x * from, o.y + d.y * from, o.z + d.z * from, 0, 1, 0, 1].map(n2), dmg: 0, part: null as Part | null, decoy: false };
+    return { ray: [o.x + d.x * from, o.y + d.y * from, o.z + d.z * from, 0, 1, 0, 1].map(n2), dmg: 0, part: null as Part | null, hit: null, decoy: false };
   }
 
   private held: (() => void)[] | null = null;
   damage(to: Seat, by: Seat | null, amt: number, w: string, head: boolean, x: number, y: number, z: number) {
     if (this.held) { this.held.push(() => this.damage(to, by, amt, w, head, x, y, z)); return; }
-    if (!to.ps.alive || this.phase !== 'live') return;
+    if (!to.ps.alive || this.phase !== 'live' || (by && by !== to && by.team === to.team)) return; // teammates can't hurt each other
     amt = Math.max(1, Math.round(amt));
     to.ps.hp -= amt;
     const kill = to.ps.hp <= 0, src = by && by !== to ? by.ps : { x, z };
@@ -385,7 +420,7 @@ export class Match {
     if (MOVE.aiming && by && by !== to) to.ps.punchP += Math.min(1.5, 0.35 + amt * 0.018) * DEG;
     to.brain?.hurt(src.x, src.z);
     if (kill) {
-      to.ps.alive = false;
+      to.ps.alive = false; to.stats.down++; if (by && by !== to) by.stats.kills++; this.watchNext(to);
       const dx = to.ps.x - src.x, dz = to.ps.z - src.z, l = Math.hypot(dx, dz) || 1;
       this.all({ k: 'die', p: to.id, by: by ? by.id : -1, w, head, x: to.ps.x, y: to.ps.y, z: to.ps.z, dx: dx / l, dz: dz / l });
     }
@@ -430,9 +465,9 @@ export class Match {
         break;
       }
       case 'scanner': {
-        pay(); const f = this.seats[1 - s.id];
-        f.jammed = this.tick + 4 * TICK; s.scan = this.tick + 8 * TICK;
-        for (const e of this.ents.filter((e) => e.o === f.id && (e.k === 'decoy' || e.k === 'double'))) this.popEnt(e);
+        pay(); s.scan = this.tick + 8 * TICK;
+        for (const f of this.foes(s)) f.jammed = this.tick + 4 * TICK;
+        for (const e of this.ents.filter((e) => this.seats[e.o].team !== s.team && (e.k === 'decoy' || e.k === 'double'))) this.popEnt(e);
         this.fx('scan', s.id, p.x, p.y, p.z); break;
       }
       case 'phase': {
@@ -478,7 +513,7 @@ export class Match {
     }
     if (p.abN <= 0) return;
     switch (ab.id) {
-      case 'fabricate': if (this.countAll(s.id) >= RULES.maxObjects + 4) this.deny(s, 'Too many objects'); else if (this.quickPlace(s, 'crate', 0)) pay(); break;
+      case 'fabricate': if (this.countAll(s.id) >= shareOf(this.sizes[s.team]).pieces + 4) this.deny(s, 'Too many objects'); else if (this.quickPlace(s, 'crate', 0)) pay(); break;
       case 'pulse': {
         pay(); const t = this.world.trace(eye.x, eye.y, eye.z, eye.x + d.x * 1400, eye.y + d.y * 1400, eye.z + d.z * 1400, 0, 0, tr2, bulletFilter);
         this.spawnEnt({ k: 'dart', o: s.id, x: t.x + t.nx * 4, y: t.y + t.ny * 4, z: t.z + t.nz * 4, t: 3.6 }); this.fx('plant', s.id, t.x, t.y, t.z); break;
@@ -496,11 +531,11 @@ export class Match {
   private stands(p: PState) { return Math.hypot(p.vx, p.vz) > 60 && !p.ducked; }
   /** Starts an ultimate once its warning is over, and runs Iris's pulses. */
   private stepUlt(s: Seat) {
-    const p = s.ps, f = this.seats[1 - s.id];
+    const p = s.ps;
     if (!p.alive) { s.ultAt = 0; return; }
     if (s.char === 'iris' && ultOn(p) && Math.floor(p.ultT / 0.9) !== Math.floor((p.ultT + DT) / 0.9)) {
       this.fx('scan', s.id, p.x, p.y, p.z);
-      if (f.ps.alive && this.tick >= s.jammed && this.stands(f.ps)) { f.revealed = this.tick + Math.round(0.6 * TICK); s.brain?.hear(f.ps.x, f.ps.y, f.ps.z); }
+      for (const f of this.foes(s)) if (f.ps.alive && this.tick >= s.jammed && this.stands(f.ps)) { f.revealed = this.tick + Math.round(0.6 * TICK); this.tell(s, f.ps, true); }
     }
     if (!s.ultAt || this.tick < s.ultAt) return;
     s.ultAt = 0;
@@ -544,7 +579,7 @@ export class Match {
     for (const e of [...this.ents]) {
       if (!this.ents.includes(e)) continue;
       e.t -= DT; e.clock += DT;
-      const own = this.seats[e.o], foe = this.seats[1 - e.o];
+      const own = this.seats[e.o];
       if (e.k === 'disc') this.stepDisc(e, own);
       else if (e.k === 'nade') {
         e.vy -= MOVE.gravity * 0.9 * DT;
@@ -578,21 +613,23 @@ export class Match {
         }
       } else if (e.k === 'sensor' || e.k === 'dart') {
         const every = e.k === 'dart' ? 1.5 : 1;
-        if (this.tick >= own.jammed && Math.floor(e.clock / every) !== Math.floor((e.clock - DT) / every) && foe.ps.alive) {
-          const p = foe.ps, at = { x: p.x, y: p.y + 40, z: p.z }, me = { x: e.x, y: e.y, z: e.z };
-          const moving = this.stands(p);
-          if (dist3(at, me) < (e.k === 'dart' ? 900 : SENSOR_R) && (e.k === 'dart' || moving) && this.world.sees(me, at) && !this.smoked(me, at)) {
-            foe.revealed = this.tick + Math.round((e.k === 'dart' ? 1.2 : 0.7) * TICK); own.brain?.hear(p.x, p.y, p.z);
-            this.fx('ping', e.o, e.x, e.y, e.z);
-          } else if (e.k === 'dart') this.fx('ping', e.o, e.x, e.y, e.z);
+        if (this.tick >= own.jammed && Math.floor(e.clock / every) !== Math.floor((e.clock - DT) / every)) {
+          let found = e.k === 'dart' && this.foes(own).some((f) => f.ps.alive);
+          for (const foe of this.foes(own)) if (foe.ps.alive) {
+            const p = foe.ps, at = { x: p.x, y: p.y + 40, z: p.z }, me = { x: e.x, y: e.y, z: e.z };
+            if (dist3(at, me) < (e.k === 'dart' ? 900 : SENSOR_R) && (e.k === 'dart' || this.stands(p)) && this.world.sees(me, at) && !this.smoked(me, at)) {
+              foe.revealed = this.tick + Math.round((e.k === 'dart' ? 1.2 : 0.7) * TICK); this.tell(own, p, true); found = true;
+            }
+          }
+          if (found) this.fx('ping', e.o, e.x, e.y, e.z);
         }
       } else if (e.ps) {
         // Doubles use the real movement code: run ahead and turn away from walls
         const p = e.ps, before = { x: p.x, z: p.z }, out = newOut();
-        stepPlayer(p, { s: 0, b: B.FWD | (e.clock % 2.6 < 0.05 ? B.JUMP : 0), y: p.yaw, p: 0, v: 0, w: -1 }, { world: this.world, fields: this.fields, other: null, armed: false, frozen: false }, out);
+        stepPlayer(p, { s: 0, b: B.FWD | (e.clock % 2.6 < 0.05 ? B.JUMP : 0), y: p.yaw, p: 0, v: 0, w: -1 }, { world: this.world, fields: this.fields, others: [], armed: false, frozen: false }, out);
         if (e.clock > 0.3 && Math.hypot(p.x - before.x, p.z - before.z) < 1.5) p.yaw += (e.id & 1 ? 1 : -1) * 0.2;
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
-        if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
+        if (out.stepped) for (const foe of this.foes(own)) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
           const [w, fit] = this.shown(p), def = fitted(w, fit); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
@@ -617,7 +654,7 @@ export class Match {
       const t = this.world.trace(e.x, e.y, e.z, e.x + e.vx * left, e.y + e.vy * left, e.z + e.vz * left, 0, 0, tr, bulletFilter), len = sp * left * t.t, b = t.brush;
       const n = { x: t.nx, y: t.ny, z: t.nz, t: t.t, px: t.x, py: t.y, pz: t.z };
       for (const s of this.seats) {
-        if (!s.ps.alive || (s === own && !e.bounces)) continue;
+        if (!s.ps.alive || (s === own ? !e.bounces : s.team === own.team)) continue;
         const h = hitBody(e, d, s.ps); // a disc is wide, so also try either side
         const h2 = h.t <= len ? h : [-DISC.radius, DISC.radius].map((k) => hitBody({ x: e.x + d.z * k, y: e.y, z: e.z - d.x * k }, d, s.ps)).find((q) => q.t <= len) ?? h;
         if (h2.t <= len + 0.5) {
@@ -627,7 +664,7 @@ export class Match {
           e.t = 0; return;
         }
       }
-      for (const o of this.ents) if (o.o !== e.o && o !== e && (o.k === 'decoy' || o.k === 'double') && hitBody(e, d, { x: o.x, y: o.y, z: o.z, duck: 0 }).t <= len) { this.popEnt(o); e.t = 0; return; }
+      for (const o of this.ents) if (this.seats[o.o].team !== own.team && o !== e && (o.k === 'decoy' || o.k === 'double') && hitBody(e, d, { x: o.x, y: o.y, z: o.z, duck: 0 }).t <= len) { this.popEnt(o); e.t = 0; return; }
       e.x = n.px; e.y = n.py; e.z = n.pz;
       if (n.t >= 1) return;
       if (b?.obj) {
@@ -652,19 +689,18 @@ export class Match {
   // ---------- win conditions ----------
   inZone(p: PState) { const z = this.map.zone; return p.alive && Math.hypot(p.x - z.x, p.z - z.z) < RULES.zoneRadius && p.y < z.y + 70; }
   private stepRules() {
-    const [a, b] = this.seats;
-    const dead = [!a.ps.alive, !b.ps.alive];
+    const dead = [0, 1].map((t) => !this.seats.some((s) => s.team === t && s.ps.alive));
     if (dead[0] || dead[1]) { this.endRound(dead[0] && dead[1] ? -1 : dead[0] ? 1 : 0, dead[0] && dead[1] ? 'Both down' : 'Elimination'); return; }
     if (!this.zoneOpen && this.left <= RULES.zoneOpensAt) { this.zoneOpen = true; this.all({ k: 'zone' }); }
     if (this.zoneOpen) {
-      const inz = [this.inZone(a.ps), this.inZone(b.ps)];
+      const inz = [0, 1].map((t) => this.seats.some((s) => s.team === t && this.inZone(s.ps)));
       for (const i of [0, 1]) {
         if (inz[i] && !inz[1 - i]) this.zone[i] += DT; else if (!inz[i]) this.zone[i] = Math.max(0, this.zone[i] - DT * 0.5);
         if (this.zone[i] >= RULES.zoneHold) { this.endRound(i, 'Zone captured'); return; }
       }
       if (this.left <= 0) {
         this.over += DT;
-        if (this.tick % 32 === 0) for (const s of this.seats) if (!inz[s.id] || this.over > 25) this.damage(s, null, RULES.overtimeDrain / 2, 'overtime', false, s.ps.x, s.ps.y, s.ps.z);
+        if (this.tick % 32 === 0) for (const s of this.seats) if (!this.inZone(s.ps) || this.over > 25) this.damage(s, null, RULES.overtimeDrain / 2, 'overtime', false, s.ps.x, s.ps.y, s.ps.z);
       }
     }
   }
@@ -673,23 +709,36 @@ export class Match {
   private all(e: Ev) { for (const s of this.seats) s.ev.push(e); }
   private fx(n: Extract<Ev, { k: 'fx' }>['n'], p: number, x: number, y: number, z: number) { this.all({ k: 'fx', n, p, x: n2(x), y: n2(y), z: n2(z) }); }
   private sound(s: Seat, k: 'step' | 'land' | 'jump' | 'slide' | 'dash' | 'reload', range: number, vol: number) {
-    const f = this.foe(s);
-    if (!f) return;
-    const d = dist3(f.ps, s.ps);
-    if (d < range) {
-      f.ev.push({ k, p: s.id, x: n2(s.ps.x), y: n2(s.ps.y), z: n2(s.ps.z), vol, ripple: d < (CHARACTERS[f.char].mods.hearing ?? 0) || undefined });
-      if (this.phase === 'live') f.brain?.hear(s.ps.x, s.ps.y, s.ps.z);
+    for (const f of this.seats) if (f !== s) {
+      const d = dist3((this.view(f) ?? f).ps, s.ps), mate = f.team === s.team;
+      if (d >= range) continue;
+      f.ev.push({ k, p: s.id, x: n2(s.ps.x), y: n2(s.ps.y), z: n2(s.ps.z), vol: mate ? vol * 0.35 : vol, ripple: (!mate && d < (CHARACTERS[f.char].mods.hearing ?? 0)) || undefined }); // teammates are quiet, so a loud step is a rival's
+      if (this.phase === 'live' && !mate) f.brain?.hear(s.ps.x, s.ps.y, s.ps.z);
     }
   }
-  private noise(x: number, y: number, z: number, range: number, by: number) { if (by >= 0) { const f = this.seats[1 - by]; if (f && dist3(f.ps, { x, y, z }) < range) f.brain?.hear(x, y, z); } }
+  /** Passes a rival's position on to the bots on this player's team, and to the player's own one when asked to. */
+  tell(s: Seat, at: V3, self = false) { for (const o of this.seats) if (o.team === s.team && (self || o !== s) && o.ps.alive) o.brain?.hear(at.x, at.y, at.z); }
 
-  rival(s: Seat): Rival | null {
-    const f = this.foe(s);
+  // ---------- after going down ----------
+  /** The teammate somebody watches while they are down. */
+  view(s: Seat): Seat | null { const w = this.seats[s.watch]; return s.ps.alive || !w ? null : w; }
+  private watchNext(s: Seat) {
+    const n = this.seats.length; s.watch = -1;
+    for (let i = 1; i < n; i++) { const o = this.seats[((s.watched ?? s.id) + i) % n]; if (o !== s && o.team === s.team && o.ps.alive) { s.watch = s.watched = o.id; return; } }
+  }
+  private noise(x: number, y: number, z: number, range: number, by: number) { if (by >= 0) for (const f of this.foes(this.seats[by])) if (dist3(f.ps, { x, y, z }) < range) f.brain?.hear(x, y, z); }
+
+  /** What a player may know about another one now. Teammates are always known. Whoever is down knows what the teammate they watch knows. */
+  rival(s: Seat, f = this.foe(s)): Rival | null {
     if (!f) return null;
-    const p = f.ps, d = dist3(p, s.ps), eye = eyePos(s.ps), at = { x: p.x, y: p.y + 45, z: p.z };
-    const shown = this.tick < f.revealed || (d < this.smokeSight(s) && this.world.sees(eye, at) && this.smoked(eye, at));
+    const v = this.view(s) ?? s, mate = f.team === s.team, p = f.ps, d = dist3(p, v.ps), eye = eyePos(v.ps), at = { x: p.x, y: p.y + 45, z: p.z };
+    const shown = !mate && (this.tick < f.revealed || (d < this.smokeSight(v) && this.world.sees(eye, at) && this.smoked(eye, at)));
     // A changed client must not be able to show a rival behind a wall, so a hidden rival is not sent at all
-    if (this.phase === 'live' && p.alive && s.ps.alive && !shown) { if (this.inSight(s, f)) s.seen = this.tick; if (this.tick - s.seen > TICK / 2) return null; }
+    if (this.phase === 'live' && p.alive && v.ps.alive && !mate && !shown) {
+      // With many players, pairs take turns to be checked. A glimpse lasts half a second, so nobody flickers
+      if ((this.seats.length < 5 || (Math.floor(this.tick / (this.opts.snapEvery ?? 1)) + f.id) % 3 === 0 || v.seen[f.id] === undefined) && this.inSight(v, f)) v.seen[f.id] = this.tick;
+      v.seen[f.id] ??= -1e9; if (this.tick - v.seen[f.id] > TICK / 2) return null;
+    }
     const w = weaponOf(p), ago = f.act ? (this.tick - f.act.at) * DT : 0, acting = f.act && p.alive && ago < MOTION_TIME[motionOf(f.act.id)];
     return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), lean: n2(p.lean), sprintT: n2(p.sprintT), vault: p.vaultT > 0, reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0,
       act: acting ? [f.act!.id, n2(ago)] : null, hold: this.phase === 'live' ? heldAct(p, [!!(p.prev & B.G1), !!(p.prev & B.G2), !!(p.prev & B.ABILITY)], this.outOf(f)) : null, load: p.reloadT > 0 ? n2(1 - p.reloadT / w.reload) : 0, draw: n2(Math.min(1, p.drawT / w.draw)) };
@@ -697,13 +746,20 @@ export class Match {
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;
     const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st, ...(e.ps ? this.shown(e.ps) : [])] as EntNet);
+    let up = 0; for (const s of this.seats) if (s.ps.alive) up |= 1 << s.id;
     for (const s of this.seats) {
-      s.send({ t: 's', k: this.tick, a: s.ack, me: s.ps, op: this.rival(s), en, ev: s.ev, ph: this.phase, tl: n2(this.left), zp: [n2(this.zone[0]), n2(this.zone[1])], zo: this.zoneOpen, pr: (this.tick < s.scan! ? 1 : 0) | (this.tick < s.jammed ? 2 : 0) | (s.teleAt ? 4 : 0) });
+      if (s.send === NOBODY) { s.ev = []; continue; }
+      if (s.watch >= 0 && !this.seats[s.watch]?.ps.alive) this.watchNext(s);
+      const pl = this.seats.flatMap((f) => { const r = f === s ? null : this.rival(s, f); return r ? [packRival(f.id, r)] : []; });
+      s.send({ t: 's', k: this.tick, a: s.ack, me: this.opts.snapEvery ? slim(s.ps) : s.ps, pl, w: this.view(s)?.id ?? -1, up, en, ev: s.ev, ph: this.phase, tl: n2(this.left), zp: [n2(this.zone[0]), n2(this.zone[1])], zo: this.zoneOpen, pr: (this.tick < s.scan! ? 1 : 0) | (this.tick < s.jammed ? 2 : 0) | (s.teleAt ? 4 : 0) });
       s.ev = [];
     }
   }
 }
-export interface Seat { scan?: number; ult: number; ultAt: number; seen: number; touch: boolean; act?: { id: ActId; at: number } | null }
+/** A copy with fewer digits for the network. Whole ticks survive exactly, so timers end when the referee's do. */
+function slim(p: PState): PState { const o = { ...p } as unknown as Record<string, unknown>; for (const k in o) { const v = o[k]; if (typeof v === 'number') o[k] = Math.round(v * 1e6) / 1e6; } for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'step', 'punchP', 'punchY']) o[k] = Math.round((o[k] as number) * 1e4) / 1e4; return o as unknown as PState; }
+export interface Seat { watch: number; watched?: number; held: number; next?: CharId; // held: buttons down last tick, next: the fighter from the next round on
+  scan?: number; ult: number; ultAt: number; seen: number[]; touch: boolean; act?: { id: ActId; at: number } | null }
 
 const qt = newTrace();
 /** Where a wall or crate dropped in a hurry goes: on the floor where you look, 62 to 170 units ahead. */
