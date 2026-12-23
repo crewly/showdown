@@ -8,11 +8,12 @@ import { h } from './hud.ts';
 import { box, buildGun, DARK, group, LIGHT, paint, STEEL, tube, type Gun } from './models.ts';
 import { applySkin, carrySkin, skinAccent, type SkinView } from './skins.ts';
 
-let glass: T.MeshStandardMaterial | null = null;
-const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false }));
+let glass: T.MeshBasicMaterial | null = null;
+/** Nearly clear, so what is behind it keeps its colors. */
+const lens = () => (glass ??= new T.MeshBasicMaterial({ color: 0xaee4ff, transparent: true, opacity: 0.07, depthWrite: false }));
 
-/** Extra height for a red dot, so the fixed front sight on these guns stays below the line of aim. */
-const RISER: Partial<Record<WeaponId, number>> = { carbine: 0.95, smg: 0.6 };
+/** Extra height for a red dot. It lifts the line of aim clear of the gun, and of the fixed front sight on the two that have one. */
+const RISER: Partial<Record<WeaponId, number>> = { carbine: 1.55, smg: 0.85, shotgun: 0.45, ricochet: 0.45, revolver: 0.3 };
 /** Where the eye goes behind the built-in sights: height and how far forward, in the gun's inches. */
 const IRON: Partial<Record<WeaponId, [number, number]>> = { carbine: [4.42, -1.5], smg: [3.95, -1], shotgun: [2.78, 1], ricochet: [4.42, 4], revolver: [3.08, -0.3], pistol: [2.36, -0.9], autopistol: [2.3, -1.1] };
 /** A group inside a moving part that is still drawn in the gun's own units, whatever scale and offset the part has. */
@@ -25,14 +26,15 @@ function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
   const [y0, z] = gun.mount, up = o === 'dot' ? RISER[id] ?? 0 : 0, y = y0 + up, k = 0.8, wrap = inside(gun, gun.parts.slide ?? gun.parts.barrel ?? gun.root), g = group(wrap, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3); g.scale.setScalar(k);
   if (up) box(g, dark, 0.8, up / k + 0.1, 2, 0, -up / k / 2, 0);
   if (o === 'dot') {
-    box(g, dark, 1.2, 0.4, 2.6, 0, 0.2, 0); for (const s of [-1, 1]) box(g, dark, 0.2, 1.7, 0.9, s * 0.95, 1.2, -0.5, 0, 0.06); box(g, dark, 2.1, 0.2, 0.9, 0, 2.1, -0.5, 0, 0.06); box(g, trim, 1.9, 0.3, 0.3, 0, 0.5, 0.95, 0, 0.06);
-    const p = new T.Mesh(new T.PlaneGeometry(1.7, 1.55), lens()); p.position.set(0, 1.25, -0.6); g.add(p); const d = new T.Mesh(new T.SphereGeometry(0.07, 8, 6), paint(0xff4a34, 0.4, 0, 1.8)); d.position.set(0, 1.25, -0.55); g.add(d);
+    // A wide window in a thin frame. The dot itself is drawn by the HUD at the exact point of aim, so it is always small and sharp
+    box(g, dark, 1.2, 0.3, 2.4, 0, 0.15, 0); for (const s of [-1, 1]) box(g, dark, 0.11, 1.8, 0.6, s * 1.12, 1.15, -0.5, 0, 0.04); for (const q of [0.29, 2.05]) box(g, dark, 2.35, 0.11, 0.6, 0, q, -0.5, 0, 0.04); box(g, trim, 1.3, 0.2, 0.2, 0, 0.14, -1.25, 0, 0.05);
+    const p = new T.Mesh(new T.PlaneGeometry(2.14, 1.66), lens()); p.position.set(0, 1.17, -0.6); g.add(p);
   } else {
     const L = o === 'scope' ? 5.6 : 5, r = o === 'scope' ? 0.62 : 0.72, c = 1.5;
     tube(g, dark, r, L, 0, c, 0); tube(g, dark, r * 1.5, 1.7, 0, c, -L / 2 - 0.5, r * 1.15); tube(g, dark, r * 1.35, 1.3, 0, c, L / 2 + 0.3); tube(g, trim, r * 1.53, 0.25, 0, c, -L / 2 - 1.2); tube(g, front, r * 1.25, 0.1, 0, c, -L / 2 - 1.36);
     box(g, dark, 0.45, 0.5, 0.45, 0, c + r + 0.15, -0.2); for (const q of [-1.5, 1.5]) box(g, dark, 0.5, c - 0.2, 0.7, 0, (c - 0.2) / 2, q);
   }
-  gun.parts.optic = wrap; gun.aim = [0, y + (o === 'dot' ? 1.25 : 1.5) * k, z];
+  gun.parts.optic = wrap; gun.aim = [0, y + (o === 'dot' ? 1.2 : 1.5) * k, z]; if (o === 'dot') gun.eye = 8;
 }
 
 /** Grows a new barrel from gun.bore, in the finish the old one had. */
