@@ -13,6 +13,8 @@ const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roug
 
 /** Extra height for a red dot, so the fixed front sight on these guns stays below the line of aim. */
 const RISER: Partial<Record<WeaponId, number>> = { carbine: 0.95, smg: 0.6 };
+/** Where the eye goes behind the built-in sights: height and how far forward, in the gun's inches. */
+const IRON: Partial<Record<WeaponId, [number, number]>> = { carbine: [4.42, -1.5], smg: [3.95, -1], shotgun: [2.78, 1], ricochet: [4.42, 4], revolver: [3.08, -0.3], pistol: [2.36, -0.9], autopistol: [2.3, -1.1] };
 /** A group inside a moving part that is still drawn in the gun's own units, whatever scale and offset the part has. */
 function inside(gun: Gun, part: T.Object3D): T.Group {
   gun.root.updateMatrixWorld(true); const g = group(part);
@@ -63,6 +65,7 @@ export function fitGun(gun: Gun, id: WeaponId, fit: Fit = STOCK, accent?: T.Mate
   const trim = accent ?? paint(0x8b949a, 0.35, 0.6), { sight, tip } = gun.parts;
   if (fit[0] !== 'std') { sight?.removeFromParent(); addOptic(gun, id, fit[0], trim); }
   if (fit[1] !== 'std') { const old = tip?.children.find((o) => o instanceof T.Mesh) as T.Mesh | undefined; tip?.removeFromParent(); addBarrel(gun, id, fit[1], (old?.material as T.Material) ?? STEEL(), trim); }
+  if (!gun.aim && IRON[id]) { const k = gun.root.children[0].scale.x, [y, f] = IRON[id]!; gun.aim = [0, y * k, -f * k]; }
   for (const p of [gun.parts.optic, gun.parts.fitBarrel]) if (p) p.userData.noSkin = true;
   return gun;
 }

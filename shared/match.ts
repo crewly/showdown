@@ -5,16 +5,16 @@ import { CHARACTERS, CHAR_IDS, type CharId } from './characters.ts';
 import { BREACH_R, GADGETS, GRAV_R, SENSOR_R, SMOKE_R, type GadgetId } from './gadgets.ts';
 import { hitBody, sphere, type Part } from './hit.ts';
 import { MAPS, worldFor, type MapDef } from './maps.ts';
-import { clamp, dirFrom, dist3, lerp, rng, type V3 } from './math.ts';
+import { clamp, dirFrom, dist3, lerp, DEG, rng, wrap, type V3 } from './math.ts';
 import { Nav } from './nav.ts';
 import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { checkPlacement, type PlaceCtx } from './placement.ts';
-import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
+import { applyKick, B, currentSpread, eyeOf, eyePos, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
 import { validWorn } from './skins.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
-import { fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
+import { applyMove, fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
@@ -23,7 +23,7 @@ export interface Ent {
 }
 export interface Seat {
   id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
-  hist: { k: number; x: number; y: number; z: number; duck: number }[];
+  hist: { k: number; x: number; y: number; z: number; duck: number; lean: number; yaw: number }[];
   score: number; budget: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
   send: (m: ServerMsg) => void; revealed: number; jammed: number; teleAt: number; placeCredit: number; burnt: number;
   stats: { shots: number; hits: number; damage: number; heads: number };
@@ -102,7 +102,7 @@ export class Match {
       case 'char': if ((this.phase === 'done' || this.phase === 'wait') && CHAR_IDS.includes(m.char)) { s.char = m.char; this.seatsChanged(); } return;
       case 'again': if (this.phase === 'done') { s.again = true; for (const o of this.seats) if (o.brain) o.again = true; if (this.seats.every((a) => a.again)) this.begin(); else this.seatsChanged(); } return;
       case 'ping': s.send({ t: 'pong', c: m.c }); return;
-      case 'tune': if (this.opts.tunable && m.move) for (const k in m.move) if (k in MOVE && Number.isFinite((m.move as any)[k])) (MOVE as any)[k] = (m.move as any)[k]; return;
+      case 'tune': if (this.opts.tunable && m.move && typeof m.move === 'object') applyMove(m.move); return;
     }
   }
 
@@ -258,7 +258,7 @@ export class Match {
     }
     const held = this.held; this.held = null; for (const f of held) f();
     if (this.phase === 'live') for (const s of this.seats) this.stepUlt(s);
-    for (const s of this.seats) { s.hist.push({ k: this.tick, x: s.ps.x, y: s.ps.y, z: s.ps.z, duck: s.ps.duck }); if (s.hist.length > 40) s.hist.shift(); }
+    for (const s of this.seats) { s.hist.push({ k: this.tick, x: s.ps.x, y: s.ps.y, z: s.ps.z, duck: s.ps.duck, lean: s.ps.lean, yaw: s.ps.yaw }); if (s.hist.length > 40) s.hist.shift(); }
     this.stepEnts();
     for (const b of this.blasts.filter((b) => this.tick >= b.at)) { this.blasts.splice(this.blasts.indexOf(b), 1); if (this.phase === 'live' || this.phase === 'over') this.blast(b.o, b.by); }
     if (this.phase === 'live') this.stepRules();
@@ -283,7 +283,7 @@ export class Match {
     const quiet = CHARACTERS[s.char].mods.stepRange ?? 1;
     if (out.stepped && p.duck < 0.5 && !(s.char === 'wisp' && ultOn(p))) this.sound(s, 'step', (p.sprint ? 720 : 500) * quiet, p.sprint ? 1 : 0.7);
     if (out.landed > 250) this.sound(s, 'land', 800 * quiet, 0.9);
-    if (out.jumped) this.sound(s, 'jump', 600 * quiet, 0.6);
+    if (out.jumped || out.vaulted) this.sound(s, 'jump', 600 * quiet, 0.6);
     if (out.slid) this.sound(s, 'slide', 900, 0.8);
     if (out.dashed) this.sound(s, 'dash', 1100, 1);
     if (out.reloadStart || out.reloadShell) this.sound(s, 'reload', 600, 0.8);
@@ -299,14 +299,14 @@ export class Match {
     for (let i = h.length - 1; i > 0; i--) if (h[i - 1].k <= k) {
       const a = h[i - 1], b = h[i], f = clamp((k - a.k) / (b.k - a.k), 0, 1);
       if (dist3(a, b) > 100) return f < 1 ? a : b;
-      return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), z: lerp(a.z, b.z, f), duck: lerp(a.duck, b.duck, f) };
+      return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), z: lerp(a.z, b.z, f), duck: lerp(a.duck, b.duck, f), lean: lerp(a.lean, b.lean, f), yaw: a.yaw + wrap(b.yaw - a.yaw) * f };
     }
     return s.ps;
   }
 
   private fire(s: Seat, c: Cmd) {
     const p = s.ps, w = weaponOf(p), rad = currentSpread(p);
-    const eye = { x: p.x, y: eyeOf(p), z: p.z }, foe = this.seats[1 - s.id];
+    const eye = eyePos(p), foe = this.seats[1 - s.id];
     if (w.id === 'ricochet') {
       const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand())), disc = w.disc ?? DISC;
       this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * disc.speed, vy: d.y * disc.speed, vz: d.z * disc.speed, t: DISC.life, dmg: w.damage, bounces: 0, maxBounces: disc.bounces });
@@ -333,7 +333,7 @@ export class Match {
   }
 
   /** Follows one bullet through whatever it can pass. */
-  private ray(s: Seat, o: V3, d: V3, w: WeaponDef, foe: { x: number; y: number; z: number; duck: number } | null) {
+  private ray(s: Seat, o: V3, d: V3, w: WeaponDef, foe: { x: number; y: number; z: number; duck: number; lean: number; yaw: number } | null) {
     let power = 1, pen = w.pen, from = 0;
     const skip = new Set<number>(), range = w.range;
     for (let pass = 0; pass < 4; pass++) {
@@ -376,6 +376,8 @@ export class Match {
     if (kill) to.ps.hp = 0;
     if (by && by !== to) { by.stats.damage += amt; by.ev.push({ k: 'hit', amt, head, x: n2(x), y: n2(y), z: n2(z), kill }); }
     to.ev.push({ k: 'hurt', amt, x: src.x, z: src.z, head });
+    // A hit knocks the view up a little, more when aiming would otherwise be free
+    if (MOVE.aiming && by && by !== to) to.ps.punchP += Math.min(1.5, 0.35 + amt * 0.018) * DEG;
     to.brain?.hurt(src.x, src.z);
     if (kill) {
       to.ps.alive = false;
@@ -400,7 +402,7 @@ export class Match {
   mine(s: Seat, k: EntKind) { return this.ents.find((e) => e.o === s.id && e.k === k); }
 
   private use(s: Seat, i: number) {
-    const p = s.ps, d = dirFrom(p.yaw, p.pitch), eye = { x: p.x, y: eyeOf(p), z: p.z };
+    const p = s.ps, d = dirFrom(p.yaw, p.pitch), eye = eyePos(p);
     if (i === 2) { this.ability(s, eye, d); return; }
     if (i === 3) { s.ult = 0; s.ultAt = this.tick + Math.round(RULES.ultWarn * TICK); this.fx('ult', s.id, p.x, p.y + 40, p.z); this.noise(p.x, p.y, p.z, 5000, s.id); return; }
     const id = p.gad[i], def = GADGETS[id];
@@ -515,10 +517,10 @@ export class Match {
   smokeSight(s: Seat) { return s.char === 'haze' && ultOn(s.ps) ? 420 : CHARACTERS[s.char].mods.smokeSight ?? 0; }
   /** Could this player see the rival about now? Generous, so that nobody pops into view around a corner. */
   private inSight(s: Seat, f: Seat): boolean {
-    const a = s.ps, b = f.ps, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, px = (-dz / l) * 20, pz = (dx / l) * 20;
+    const a = s.ps, b = f.ps, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, px = (-dz / l) * 20, pz = (dx / l) * 20, side = b.lean * (HULL.lean + 8), at = eyePos(a);
     for (const q of [0, 0.25]) {
-      const eye = { x: a.x + a.vx * q, y: eyeOf(a), z: a.z + a.vz * q };
-      for (const [x, z] of [[0, 0], [px, pz], [-px, -pz], [b.vx * 0.25, b.vz * 0.25]]) for (const y of [62, 8]) if (this.world.sees(eye, { x: b.x + x, y: b.y + y, z: b.z + z })) return true;
+      const eye = { x: at.x + a.vx * q, y: at.y, z: at.z + a.vz * q };
+      for (const [x, z] of [[0, 0], [px, pz], [-px, -pz], [b.vx * 0.25, b.vz * 0.25], [Math.cos(b.yaw) * side, -Math.sin(b.yaw) * side]]) for (const y of [62, 8]) if (this.world.sees(eye, { x: b.x + x, y: b.y + y, z: b.z + z })) return true;
     }
     return false;
   }
@@ -679,12 +681,12 @@ export class Match {
   rival(s: Seat): Rival | null {
     const f = this.foe(s);
     if (!f) return null;
-    const p = f.ps, d = dist3(p, s.ps), eye = { x: s.ps.x, y: eyeOf(s.ps), z: s.ps.z }, at = { x: p.x, y: p.y + 45, z: p.z };
+    const p = f.ps, d = dist3(p, s.ps), eye = eyePos(s.ps), at = { x: p.x, y: p.y + 45, z: p.z };
     const shown = this.tick < f.revealed || (d < this.smokeSight(s) && this.world.sees(eye, at) && this.smoked(eye, at));
     // A changed client must not be able to show a rival behind a wall, so a hidden rival is not sent at all
     if (this.phase === 'live' && p.alive && s.ps.alive && !shown) { if (this.inSight(s, f)) s.seen = this.tick; if (this.tick - s.seen > TICK / 2) return null; }
     const w = weaponOf(p), ago = f.act ? (this.tick - f.act.at) * DT : 0, acting = f.act && p.alive && ago < MOTION_TIME[motionOf(f.act.id)];
-    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0,
+    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), lean: n2(p.lean), sprintT: n2(p.sprintT), vault: p.vaultT > 0, reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0,
       act: acting ? [f.act!.id, n2(ago)] : null, hold: this.phase === 'live' ? heldAct(p, [!!(p.prev & B.G1), !!(p.prev & B.G2), !!(p.prev & B.ABILITY)], this.outOf(f)) : null, load: p.reloadT > 0 ? n2(1 - p.reloadT / w.reload) : 0, draw: n2(Math.min(1, p.drawT / w.draw)) };
   }
   private flush() {

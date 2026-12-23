@@ -1,6 +1,7 @@
 // Checks on the rules that make the game fair. Run with: npm test
 import assert from 'node:assert/strict';
-import { DT, HULL, MOVE, RULES } from '../shared/config.ts';
+import { DT, FEELS, HULL, MOVE, RULES } from '../shared/config.ts';
+import { applyMove } from '../shared/attachments.ts';
 import type { CharId } from '../shared/characters.ts';
 import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
 import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
@@ -18,6 +19,8 @@ const speed = (p: PState) => Math.hypot(p.vx, p.vz);
 const run = (p: PState, e: StepEnv, n: number, f: (i: number) => [number, number?]) => { const o = newOut(); let jumps = 0; for (let i = 0; i < n; i++) { const [b, y] = f(i); o.jumped = false; stepPlayer(p, cmd(i, b, y ?? 0), e, o); if (o.jumped) jumps++; } return jumps; };
 const test = (name: string, f: () => void) => { const t = performance.now(); f(); console.log(`ok   ${name} (${Math.round(performance.now() - t)} ms)`); };
 
+// The first version's movement stays selectable, so its rules stay checked
+applyMove(FEELS.arena);
 test('running reaches full speed quickly and stops quickly', () => {
   const p = fresh(), e = env(flat()); let t = 0;
   while (speed(p) < 245 && t < 100) { run(p, e, 1, () => [B.FWD]); t++; }
@@ -39,8 +42,9 @@ test('timed hopping works when automatic hopping is off', () => {
 test('jumping and crouch-jumping clear the right heights', () => {
   for (const [h, crouch, ok] of [[52, false, true], [62, false, false], [70, true, true]] as const) { const w = flat(); w.statics.push(boxBrush(0, h / 2, -200, 100, h / 2, 100)); const p = fresh(); let sy = 0; run(p, env(w), 110, (i) => { sy = Math.max(sy, p.y); return [B.FWD | (p.z < -45 && i > 0 && p.ground ? B.JUMP : 0) | (crouch && !p.ground ? B.CROUCH : 0)]; }); assert.equal(p.y >= h - 1 && p.z < -100, ok, `height ${h} ended y ${p.y} z ${p.z}`); }
 });
+applyMove(FEELS.grounded);
 test('replaying the same commands gives the same result', () => {
-  const m = MAPS.kiln(), w = worldFor(m), r = rng(5), a = fresh(), b = fresh(); a.slot = b.slot = 0; a.x = b.x = -500; a.z = b.z = 200; const cs = Array.from({ length: 1500 }, (_, i) => cmd(i + 1, Math.floor(r() * 8192), r() * 6));
+  const m = MAPS.kiln(), w = worldFor(m), r = rng(5), a = fresh(), b = fresh(); a.slot = b.slot = 0; a.x = b.x = -500; a.z = b.z = 200; const cs = Array.from({ length: 1500 }, (_, i) => cmd(i + 1, Math.floor(r() * 131072), r() * 6));
   for (const p of [a, b]) for (const c of cs) { const o = newOut(); stepPlayer(p, c, env(w, true), o); for (let i = 0; i < o.shots; i++) applyKick(p, c.s); } assert.deepEqual(a, b);
 });
 
@@ -72,7 +76,7 @@ test('requests that break the rules are refused', () => {
   const m = live('kiln'), s = m.seats[0], bad: [any, any, any, any, any][] = [['drum', NaN, 0, 0, 0], ['drum', 1e9, 0, 0, 0], ['nope', -500, 0, 200, 0], ['snapwall', -500, 0, 200, 0], ['crate', -460, 0, 260, 0], ['__proto__', 0, 0, 0, 0], ['drum', 400, 0, 200, 0], ['drum', -700, 0, 0, 0], ['drum', -20, 0, 300, 0], ['barrier', -368, 0, 320, 0], [{}, 0, 0, 0, 0]];
   for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); }
   for (const [ok, why] of [[true, 'a fair spot is accepted, however far from the player'], [false, 'twice in one spot']] as const) { s.placeCredit = 5; assert.equal(m.place(s, 'drum', -460, 0, 260, 0), ok, why); }
-  for (const j of [null, 5, {}, { t: 'c' }, { t: 'c', c: [null, { s: 'x' }, { s: 1, b: 1, y: Infinity, p: 0, v: 0, w: 0 }] }, { t: 'load', l: { primary: '__proto__', side: 1, gad: [] } }, { t: 'load', l: { primary: 'smg', side: 'pistol', gad: ['wall', 'wall'] } }, { t: 'tune', move: { maxSpeed: 9999 } }, { t: 'place' }, { t: 'sell', id: {} }]) m.message(s, j as any); assert.equal(MOVE.maxSpeed, 250); assert.equal(s.load.primary, 'carbine'); m.step();
+  for (const j of [null, 5, {}, { t: 'c' }, { t: 'c', c: [null, { s: 'x' }, { s: 1, b: 1, y: Infinity, p: 0, v: 0, w: 0 }] }, { t: 'load', l: { primary: '__proto__', side: 1, gad: [] } }, { t: 'load', l: { primary: 'smg', side: 'pistol', gad: ['wall', 'wall'] } }, { t: 'tune', move: { maxSpeed: 9999 } }, { t: 'place' }, { t: 'sell', id: {} }]) m.message(s, j as any); assert.equal(MOVE.maxSpeed, FEELS.grounded.maxSpeed); assert.equal(s.load.primary, 'carbine'); m.step();
 });
 test('the budget covers what is standing, and taking a piece back refunds all of it', () => {
   const m = live('kiln'), s = m.seats[0], full = s.budget, at: [any, number, number, number][] = [['wall', -530, -220, 6], ['drum', -250, -60, 0], ['drum', -460, 260, 0]];
@@ -101,6 +105,7 @@ test('sending commands faster than real time gains nothing', () => {
   for (let i = 0; i < 20; i++) { for (let k = 0; k < 4; k++) m.message(a, { t: 'c', c: [cmd(++sa, B.FWD, -Math.PI / 2)] }); m.message(b, { t: 'c', c: [cmd(++sb, B.FWD, Math.PI / 2)] }); m.step(); } assert.ok(Math.abs(a.ps.x - x0) < Math.abs(b.ps.x - x1) + 80, `${a.ps.x - x0} against ${b.ps.x - x1}`);
   assert.ok(a.queue.length <= 64, 'extra commands do not pile up');
 });
+applyMove(FEELS.arena);
 test('a slide does not turn into free speed, and walking is silent', () => {
   const p = fresh(), e = env(flat()); run(p, e, 80, () => [B.FWD | B.SPRINT]); const sprint = speed(p);
   run(p, e, 12, () => [B.FWD | B.SPRINT | B.CROUCH]); assert.ok(speed(p) > sprint + 10, 'the slide itself is fast');
@@ -108,6 +113,7 @@ test('a slide does not turn into free speed, and walking is silent', () => {
   const q = fresh(), o = newOut(); let steps = 0; for (let i = 0; i < 300; i++) { o.stepped = false; stepPlayer(q, cmd(i, B.FWD | B.WALK), e, o); if (o.stepped) steps++; }
   assert.equal(steps, 0); assert.ok(speed(q) > 100 && speed(q) < 135, `walks at ${speed(q)}`);
 });
+applyMove(FEELS.grounded);
 const fight = (map: string, char: CharId = 'mason') => { const m = new Match({ map, rounds: 7, seed: 1 }); m.join('a', char, silent); m.join('b', 'mason', silent); m.begin(); while (m.phase !== 'live') { m.left = Math.min(m.left, 0.05); m.step(); } return m; };
 test('two killing shots in the same tick are a draw', () => {
   for (let k = 0; k < 6; k++) {

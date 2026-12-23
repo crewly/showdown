@@ -21,7 +21,7 @@ const ELBOW = new T.Vector3(-13, -15, -3), DOWN = new T.Vector3(-2.4, -4.2, 8.2)
 export class ViewModel {
   worn: Worn = {};
   scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig!: T.Group; private gun!: Gun; private kept = new Map<string, Held>();
-  private old: T.Group | null = null; private oldT = 0; private oldFor = 0; private drawFor = 1; private spr = 0; private sl = 0; private brace = 0; private dive = 0; private vd = 0;
+  private old: T.Group | null = null; private oldT = 0; private oldFor = 0; private drawFor = 1; private spr = 0; private sl = 0; private brace = 0; private climb = 0; private drift = 0; private dive = 0; private vd = 0;
   private free = new Hand(OWN); private items: Items; private acting: ActId | null = null; private actT = 0; private m4 = new T.Matrix4(); private q = new T.Quaternion(); private e = new T.Euler(); private v = new T.Vector3(); private id: WeaponId | null = null; private fit = ''; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = []; private arms: T.Group[] = [];
   private kz = 0; private kr = 0; private kt = 0; private vz = 0; private vr = 0; private sx = 0; private sy = 0; private bob = 0; private air = 0; private shotAt = 9; private time = 0; private slash = 1; private slashDir = 1; private skin: T.Material; private cuff: T.Material; private spinV = 0; private light: T.PointLight;
   constructor(color: number, sun: number, sky: number, env: T.Texture | null) {
@@ -58,7 +58,8 @@ export class ViewModel {
   }
   look(dx: number, dy: number) { this.sx = clamp(this.sx + dx * 9, -1.6, 1.6); this.sy = clamp(this.sy + dy * 9, -1.4, 1.4); }
   muzzleWorld(cam: T.Camera, o: T.Vector3) { if (!this.gun) return o.setFromMatrixPosition(cam.matrixWorld); this.gun.muzzle.getWorldPosition(o); o.x *= 1; o.applyMatrix4(cam.matrixWorld); return o; }
-  update(dt: number, s: { weapon: WeaponId; fit: Fit; aim: number; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number; hold?: ActId | null }, aspect: number) {
+  update(dt: number, s: { weapon: WeaponId; fit: Fit; aim: number; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number; hold?: ActId | null;
+    low?: number; vault?: boolean; drift?: number }, aspect: number) {
     if (s.weapon !== this.id || s.fit.join() !== this.fit) {
       const swap = this.rig && s.draw > 0 && s.weapon !== this.id ? this.rig : null; if (this.old) this.old.visible = false; this.set(s.weapon, s.fit); this.drawFor = Math.max(s.draw, 0.01);
       this.old = swap; if (swap) { swap.visible = true; swap.userData.y = swap.position.y; swap.userData.x = swap.rotation.x; this.oldT = 0; this.oldFor = Math.min(0.11, s.draw * 0.35); } else this.oldFor = 0;
@@ -71,13 +72,16 @@ export class ViewModel {
     // Kick springs
     for (let i = 0; i < 2; i++) { const h = dt / 2; this.vz += (-this.kz * 320 - this.vz * 26) * h; this.kz += this.vz * h; this.vr += (-this.kr * 260 - this.vr * 22) * h; this.kr += this.vr * h; } this.kt *= Math.exp(-dt * 12);
     for (let i = 0; i < 2; i++) { const h = dt / 2; this.vd += (-this.dive * 210 - this.vd * 20) * h; this.dive += this.vd * h; }
-    this.sx *= Math.exp(-dt * 9); this.sy *= Math.exp(-dt * 9); this.bob += dt * s.speed * 0.036; const b = s.ground && !s.slide ? Math.min(1, s.speed / 250) : 0; this.air += ((s.ground ? 0 : 1) - this.air) * Math.min(1, dt * 9);
-    const spr = (this.spr += ((s.sprint && s.speed > 200 ? 1 : 0) - this.spr) * Math.min(1, dt * 11)), sl = (this.sl += ((s.slide ? 1 : 0) - this.sl) * Math.min(1, dt * 10));
+    // Heavier guns trail further behind the view and take longer to catch up
+    const heavy = clamp((1 - w.speed) / 0.18, 0, 1), catchUp = Math.exp(-dt * (10 - 3.5 * heavy)); this.sx *= catchUp; this.sy *= catchUp; this.drift += ((s.drift ?? 0) - this.drift) * Math.min(1, dt * (9 - 3 * heavy)); this.climb += ((s.vault ? 1 : 0) - this.climb) * Math.min(1, dt * 18);
+    this.bob += dt * s.speed * 0.036; const b = s.ground && !s.slide ? Math.min(1, s.speed / 250) : 0; this.air += ((s.ground ? 0 : 1) - this.air) * Math.min(1, dt * 9);
+    const spr = (this.spr = s.low !== undefined ? ease(s.low) : this.spr + ((s.sprint && s.speed > 200 ? 1 : 0) - this.spr) * Math.min(1, dt * 11)), // with a sprint delay the pose is the delay, so a level weapon always means it can fire
+      stride = b * (1 + 1.3 * spr + 0.3 * heavy), sl = (this.sl += ((s.slide ? 1 : 0) - this.sl) * Math.min(1, dt * 10));
     this.actT += dt; if (this.acting && this.actT > MOTION_TIME[motionOf(this.acting)]) this.acting = null; this.free.update(dt, this.acting, this.actT, s.hold ?? null); const busy = this.free.w; this.items.show(this.free.item);
     this.brace += ((s.slide && this.shotAt > 0.35 && s.reload <= 0 ? 1 : 0) - this.brace) * Math.min(1, dt * 12);
     const dn = s.armed ? ease(s.draw / Math.max(0.01, Math.max(s.draw, this.drawFor) - this.oldFor)) : 0.85, narrow = clamp(aspect / 1.6, 0.6, 1);
-    let x = g.pose[0] * narrow + Math.cos(this.bob) * 0.32 * b - this.sx * 0.5, y = g.pose[1] - Math.abs(Math.sin(this.bob)) * 0.34 * b + this.sy * 0.45 + Math.sin(this.time * 1.6) * 0.05 - this.air * 0.5, z = g.pose[2] + this.kz * 0.55;
-    let rx = this.kr + this.sy * 0.045 - dn * 0.9 + this.air * 0.05, ry = 0.035 - this.sx * 0.05 + spr * 0.6, rz = this.kt - this.sx * 0.06 - sl * 0.35; y -= dn * 7 + spr * 1.5 + this.dive; rx -= spr * 0.16 + this.dive * 0.03;
+    let x = g.pose[0] * narrow + Math.cos(this.bob) * 0.32 * stride - this.sx * (0.5 + 0.25 * heavy) - this.drift * 0.45, y = g.pose[1] - Math.abs(Math.sin(this.bob)) * 0.34 * stride + this.sy * 0.45 + Math.sin(this.time * 1.6) * 0.05 - this.air * 0.5, z = g.pose[2] + this.kz * 0.55;
+    let rx = this.kr + this.sy * 0.045 - dn * 0.9 + this.air * 0.05, ry = 0.035 - this.sx * 0.05 + spr * 0.6, rz = this.kt - this.sx * 0.06 - sl * 0.35 - this.drift * 0.05 + spr * (0.22 + Math.cos(this.bob) * 0.05); y -= dn * 7 + spr * 1.7 + this.dive + this.climb * 2.5; rx -= spr * 0.2 + this.dive * 0.03 + this.climb * 0.25;
     { const g2 = busy * Math.min(1, this.shotAt / 0.3); x += g2 * 0.5; y -= g2 * 0.7; rz -= g2 * 0.1; if (this.acting === 'dash') { z += g2 * 1.8; rz -= g2 * 0.2; } } // one hand carries the weapon for a moment, unless it is firing
     // Reload routines, t runs 0 to 1
     const t = s.reload > 0 ? 1 - s.reload / w.reload : -1, off = this.hands[1]; let ox = 0, oy = 0, oz = 0;
@@ -103,10 +107,11 @@ export class ViewModel {
     if (s.aim > 0 && g.aim) { const k = ease(s.aim), m = (a: number, b: number) => a + (b - a) * k; x = m(x, -g.aim[0]); y = m(y, -g.aim[1]); z = m(z, -11 - g.aim[2] + this.kz * 0.3); rx = m(rx, this.kr * 0.08); ry = m(ry, 0); rz = m(rz, 0); }
     this.rig.position.set(x * s.side, y, z); this.rig.rotation.set(rx, ry, rz);
     // The free hand leaves the weapon for its motions. They are set in front of the camera, so they look the same with every weapon
-    const steady = this.brace * (1 - busy), take = Math.max(busy, steady); off.visible = !!g.off || take > 0.02; off.quaternion.identity(); this.arms[1].quaternion.identity(); this.arms[1].position.set(0, 0, 0); if (!g.off) off.position.set(-9, -7, 3);
+    const steady = Math.max(this.brace, this.climb) * (1 - busy), up = this.climb / Math.max(0.01, this.climb + this.brace), take = Math.max(busy, steady); off.visible = !!g.off || take > 0.02; off.quaternion.identity(); this.arms[1].quaternion.identity(); this.arms[1].position.set(0, 0, 0); if (!g.off) off.position.set(-9, -7, 3);
     if (take > 0) {
       const f = this.free.p, k = busy / (busy + steady); this.rig.updateMatrix(); this.m4.copy(this.rig.matrix).invert();
-      this.v.set((-8 + (f[0] + 8) * k) * narrow, -4.6 + (f[1] + 4.6) * k - s.aim * 1.5, -11.5 + (f[2] + 11.5) * k).applyMatrix4(this.m4); off.position.lerp(this.v, take);
+      const bx = -8 + up * 2.4, by = -4.6 + up * 0.8, bz = -11.5 - up * 3; // out for balance in a slide, down on the ledge in a climb
+      this.v.set((bx + (f[0] - bx) * k) * narrow, by + (f[1] - by) * k - s.aim * 1.5, bz + (f[2] - bz) * k).applyMatrix4(this.m4); off.position.lerp(this.v, take);
       this.q.setFromEuler(this.e.set(0.3 + (f[3] - 0.3) * k, 0.2 + (f[4] - 0.2) * k, 0.9 + (f[5] - 0.9) * k)).premultiply(this.rig.quaternion.clone().invert()); off.quaternion.slerp(this.q, take);
       // The forearm always comes from below on the left, however the hand is turned, so it never swings across the view
       this.v.copy(ELBOW).applyMatrix4(this.m4).sub(off.position).normalize().applyQuaternion(this.q.copy(off.quaternion).invert()); this.arms[1].position.copy(this.v).multiplyScalar(-1.2 * take); this.arms[1].quaternion.slerp(this.q.setFromUnitVectors(DOWN, this.v), take);
