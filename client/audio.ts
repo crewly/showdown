@@ -43,10 +43,10 @@ export class Sound {
       case 'pistol': this.hiss(o, t, 'lowpass', 6500, 900, 0.6, 0.13, 0.85); this.tone(o, t, 'sine', 240 * v, 60, 0.12, 0.75); this.hiss(o, t + 0.02, 'bandpass', 1400, 500, 0.8, 0.28, 0.13); break;
       case 'autopistol': this.hiss(o, t, 'highpass', 1800, 2600, 0.5, 0.07, 0.6); this.tone(o, t, 'square', 330 * v, 90, 0.05, 0.3); this.tone(o, t, 'sine', 210, 70, 0.07, 0.5); break;
       case 'shotgun': this.hiss(o, t, 'lowpass', 4200, 160, 0.5, 0.5, 1.5); this.tone(o, t, 'sine', 120 * v, 28, 0.4, 1.4); this.hiss(o, t + 0.06, 'bandpass', 600, 180, 0.6, 0.9, 0.28); { const k = this.bus(at, own ? 0.7 : 0.4); this.click(k, t + 0.36, 1500, 0.6); this.click(k, t + 0.52, 2000, 0.6); } break;
-      case 'smg': this.hiss(o, t, 'lowpass', 5200, 1200, 0.7, 0.08, 0.7); this.tone(o, t, 'sine', 190 * v, 65, 0.09, 0.7); if (own) this.click(o, t + 0.03, 3300, 0.14); break;
-      case 'carbine': this.hiss(o, t, 'lowpass', 8000, 700, 0.6, 0.17, 1); this.tone(o, t, 'sine', 200 * v, 45, 0.16, 0.95); this.tone(o, t, 'sawtooth', 420, 80, 0.045, 0.35); this.hiss(o, t + 0.03, 'bandpass', 1000, 300, 0.7, 0.4, 0.15); break;
+      case 'smg': this.hiss(o, t, 'lowpass', 4600, 1100, 0.7, 0.075, 0.7); this.hiss(o, t + 0.02, 'bandpass', 800, 380, 0.8, 0.16, 0.1); this.tone(o, t, 'sine', 190 * v, 65, 0.09, 0.7); if (own) this.click(o, t + 0.03, 3300, 0.14); break;
+      case 'carbine': this.hiss(o, t, 'lowpass', 8000, 700, 0.6, 0.17, 1); this.tone(o, t, 'sine', 200 * v, 45, 0.16, 0.95); this.tone(o, t, 'sawtooth', 420, 80, 0.045, 0.35); this.hiss(o, t, 'highpass', 3500, 5000, 0.5, 0.03, 0.7); this.hiss(o, t + 0.03, 'bandpass', 1000, 300, 0.7, 0.4, 0.15); if (own) this.tone(o, t + 0.02, 'triangle', 1180, 1090, 0.07, 0.045); break; // the last part is the buffer spring
       case 'longrifle': this.hiss(o, t, 'highpass', 900, 300, 0.4, 0.26, 1.2); this.tone(o, t, 'sine', 210 * v, 26, 0.45, 1.3); this.hiss(o, t + 0.05, 'bandpass', 1300, 160, 0.6, 1.5, 0.3); if (own) { this.click(o, t + 0.5, 2200, 0.3); this.click(o, t + 0.8, 1700, 0.35); } break;
-      case 'ricochet': this.tone(o, t, 'sawtooth', 150, 620 * v, 0.09, 0.35); this.tone(o, t, 'sine', 130, 48, 0.18, 0.9); this.hiss(o, t, 'bandpass', 2400, 700, 1.5, 0.14, 0.6); break;
+      case 'ricochet': this.tone(o, t, 'sine', 230 * v, 74, 0.16, 1.3, 0.004); this.tone(o, t, 'triangle', 340 * v, 150, 0.1, 0.4); this.hiss(o, t, 'lowpass', 1500, 260, 1.6, 0.16, 0.9); this.hiss(o, t + 0.05, 'bandpass', 420, 180, 1.2, 0.35, 0.2); break; // a hollow thump
       case 'blade': this.hiss(o, t, 'bandpass', 900, 3600, 1.6, 0.15, 0.5, 0.05); break;
     }
   }
@@ -65,6 +65,12 @@ export class Sound {
       case 'out': this.click(o, t, 1500, 0.5); this.hiss(o, t + 0.02, 'bandpass', 1800, 900, 2, 0.08, 0.22); break;
       case 'in': this.click(o, t, 1100, 0.7); this.tone(o, t, 'sine', 180, 90, 0.05, 0.5); break;
       case 'rack': this.click(o, t, 2000, 0.6); this.click(o, t + 0.09, 1400, 0.7); break;
+      case 'boltOpen': this.click(o, t, 2300, 0.45); this.hiss(o, t + 0.05, 'bandpass', 1700, 2600, 2.5, 0.09, 0.25); this.click(o, t + 0.14, 1500, 0.55); break;
+      case 'boltShut': this.hiss(o, t, 'bandpass', 2600, 1700, 2.5, 0.08, 0.25); this.click(o, t + 0.08, 1400, 0.65); this.click(o, t + 0.17, 2100, 0.5); break;
+      case 'slap': this.hiss(o, t, 'lowpass', 1600, 500, 0.8, 0.05, 0.5); this.click(o, t + 0.015, 1700, 0.9); this.tone(o, t + 0.015, 'triangle', 900, 780, 0.09, 0.14); break;
+      case 'hinge': this.click(o, t, 1700, 0.5); this.click(o, t + 0.09, 800, 0.7); this.tone(o, t + 0.12, 'triangle', 1500, 1420, 0.14, 0.1); break;
+      case 'round': this.hiss(o, t, 'bandpass', 900, 1500, 2, 0.09, 0.4); this.tone(o, t + 0.07, 'sine', 210, 120, 0.09, 0.6); this.click(o, t + 0.07, 950, 0.5); break;
+      case 'snap': this.click(o, t, 1200, 0.9); this.tone(o, t, 'sine', 170, 80, 0.07, 0.7); this.click(o, t + 0.04, 2200, 0.35); break;
       case 'shell': this.click(o, t, 1300, 0.6); this.tone(o, t, 'triangle', 520, 380, 0.05, 0.25); break;
       case 'spin': for (let i = 0; i < 7; i++) this.click(o, t + i * 0.028 * (1 + i * 0.12), 3000 - i * 90, 0.22); break;
       case 'casings': for (let i = 0; i < 6; i++) this.tone(o, t + 0.1 + Math.random() * 0.25, 'triangle', 2600 + Math.random() * 1600, 2300, 0.07, 0.11); break;

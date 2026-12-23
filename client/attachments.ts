@@ -9,47 +9,59 @@ import { box, buildGun, DARK, group, LIGHT, paint, STEEL, tube, type Gun } from 
 let glass: T.MeshStandardMaterial | null = null;
 const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false }));
 
-function addOptic(gun: Gun, o: OpticId, trim: T.Material) {
-  const [y, z] = gun.mount, g = group(gun.parts.slide ?? gun.root, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3);
+/** Extra height for a red dot, so the fixed front sight on these guns stays below the line of aim. */
+const RISER: Partial<Record<WeaponId, number>> = { carbine: 0.95, smg: 0.6 };
+/** A group inside a moving part that is still drawn in the gun's own units, whatever scale and offset the part has. */
+function inside(gun: Gun, part: T.Object3D): T.Group {
+  gun.root.updateMatrixWorld(true); const g = group(part);
+  g.applyMatrix4(part.matrixWorld.clone().invert().multiply(gun.root.matrixWorld)); return g;
+}
+
+function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
+  const [y0, z] = gun.mount, up = o === 'dot' ? RISER[id] ?? 0 : 0, y = y0 + up, k = 0.8, wrap = inside(gun, gun.parts.slide ?? gun.parts.barrel ?? gun.root), g = group(wrap, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3); g.scale.setScalar(k);
+  if (up) box(g, dark, 0.8, up / k + 0.1, 2, 0, -up / k / 2, 0);
   if (o === 'dot') {
     box(g, dark, 1.2, 0.4, 2.6, 0, 0.2, 0); for (const s of [-1, 1]) box(g, dark, 0.2, 1.7, 0.9, s * 0.95, 1.2, -0.5, 0, 0.06); box(g, dark, 2.1, 0.2, 0.9, 0, 2.1, -0.5, 0, 0.06); box(g, trim, 1.9, 0.3, 0.3, 0, 0.5, 0.95, 0, 0.06);
     const p = new T.Mesh(new T.PlaneGeometry(1.7, 1.55), lens()); p.position.set(0, 1.25, -0.6); g.add(p); const d = new T.Mesh(new T.SphereGeometry(0.07, 8, 6), paint(0xff4a34, 0.4, 0, 1.8)); d.position.set(0, 1.25, -0.55); g.add(d);
   } else {
-    const L = o === 'scope' ? 5.6 : 5, r = o === 'scope' ? 0.62 : 0.78, c = o === 'scope' ? 1.45 : 1.65;
+    const L = o === 'scope' ? 5.6 : 5, r = o === 'scope' ? 0.62 : 0.72, c = 1.5;
     tube(g, dark, r, L, 0, c, 0); tube(g, dark, r * 1.5, 1.7, 0, c, -L / 2 - 0.5, r * 1.15); tube(g, dark, r * 1.35, 1.3, 0, c, L / 2 + 0.3); tube(g, trim, r * 1.53, 0.25, 0, c, -L / 2 - 1.2); tube(g, front, r * 1.25, 0.1, 0, c, -L / 2 - 1.36);
     box(g, dark, 0.45, 0.5, 0.45, 0, c + r + 0.15, -0.2); for (const q of [-1.5, 1.5]) box(g, dark, 0.5, c - 0.2, 0.7, 0, (c - 0.2) / 2, q);
   }
-  gun.parts.optic = g; gun.aim = [0, y + (o === 'dot' ? 1.25 : o === 'scope' ? 1.45 : 1.65), z];
+  gun.parts.optic = wrap; gun.aim = [0, y + (o === 'dot' ? 1.25 : 1.5) * k, z];
 }
 
-function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, trim: T.Material) {
-  const { y, z: z0, r, end } = gun.bore, g = group(gun.root), steel = STEEL(), dark = DARK(), light = LIGHT();
-  const pipe = (rad: number, a: number, e: number, m: T.Material = steel, r2 = rad) => tube(g, m, rad, a - e, 0, y, (a + e) / 2, r2);
+/** Grows a new barrel from gun.bore, in the finish the old one had. */
+function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, metal: T.Material, trim: T.Material) {
+  const { y, z: z0, r, end } = gun.bore, g = inside(gun, gun.parts.barrel ?? gun.root), dark = DARK(), light = LIGHT(), len = z0 - end;
+  const pipe = (rad: number, a: number, e: number, m: T.Material = metal, r2 = rad) => tube(g, m, rad, a - e, 0, y, (a + e) / 2, r2, 18), hole = (e: number, rad = r * 0.6) => pipe(rad, e + 0.02, e - 0.02, dark);
   let tip = end;
-  const post = (z: number) => { if (id === 'revolver' || id === 'shotgun') box(g, dark, 0.2, 0.55, 0.6, 0, y + r + 0.35, z); };
-  // Shapes the standard barrel had around the bore, carried over so the gun still reads as itself
-  const rib = (e: number) => { if (id === 'revolver') { box(g, light, 0.5, 0.55, z0 - e - 0.5, 0, 2.45, (z0 + e) / 2); box(g, steel, 0.8, 0.8, z0 - e - 1, 0, 0.85, (z0 + e) / 2 + 0.4); } if (id === 'shotgun') tube(g, dark, 0.62, z0 - Math.max(e + 1, -18.2), 0, 0.1, (z0 + Math.max(e + 1, -18.2)) / 2); };
+  // The revolver's lug, rib and blade, and the shotgun's bead, follow the barrel to its new end
+  const dress = (e: number) => { if (id === 'revolver') { const m = (z0 + e) / 2, l = z0 - e - 0.15; box(g, metal, 0.66, 1.05, l, 0, y - 0.62, m, 0, 0.12); box(g, metal, 0.38, 0.4, l, 0, y + 0.52, m, 0, 0.04); box(g, dark, 0.17, 0.4, 0.8, 0, y + 0.9, e + 0.7, 0, 0.03); } if (id === 'shotgun') box(g, trim, 0.2, 0.25, 0.25, 0, y + r + 0.1, e + 0.5, 0, 0.08); };
   switch (b) {
-    case 'long': tip = end - (id === 'pistol' ? 3.4 : 5); pipe(r, z0, tip); rib(tip); for (let i = 0; i < 3; i++) pipe(r * 1.25, z0 - 1 - i * 1.1 - (id === 'pistol' ? 0 : 1), z0 - 1.4 - i * 1.1 - (id === 'pistol' ? 0 : 1), dark); pipe(r * 1.3, tip + 0.9, tip, trim); post(tip + 0.7); break;
-    case 'short': tip = z0 + (end - z0) * 0.42; pipe(r, z0, tip); rib(tip); pipe(r * 1.35, tip + 0.6, tip, trim); post(tip + 0.6); break;
-    case 'comp': { const s = id === 'carbine' || id === 'smg' ? 1.05 : 0.95, a = end + 0.8; tip = a - 3.2; pipe(r, z0, a); rib(a); pipe(s, a, tip, dark); for (let i = 0; i < 3; i++) { box(g, light, s * 1.2, 0.2, 0.4, 0, y + s * 0.93, a - 0.7 - i * 0.85, 0, 0.05); for (const q of [-1, 1]) box(g, light, 0.2, s * 0.9, 0.4, q * s * 0.93, y, a - 0.7 - i * 0.85, 0, 0.05); } pipe(s * 1.06, a, a - 0.3, trim); post(a + 0.8); break; }
-    case 'quiet': { const s = id === 'pistol' || id === 'autopistol' ? 1.05 : 1.2, a = id === 'carbine' ? -17.4 : z0 - 0.5; tip = a - (id === 'carbine' ? 8.4 : 7.2); pipe(r, z0, a); pipe(s, a, tip, dark); pipe(s * 1.05, a, a - 0.7, trim); pipe(s * 0.8, tip + 0.05, tip - 0.25, dark); for (let i = 0; i < 3; i++) pipe(s * 1.03, a - 1.6 - i * 0.6, a - 1.8 - i * 0.6, steel); break; }
-    case 'choke': tip = end - 1.4; pipe(r, z0, tip + 2.8); rib(end); pipe(r * 1.18, tip + 2.8, tip, dark, r * 1.45); pipe(r * 1.35, tip + 3, tip + 2.7, trim); post(tip + 3.6); break;
-    case 'sawn': tip = -14.2; pipe(r, z0, tip); rib(tip); pipe(r * 1.06, tip + 0.35, tip, trim); break;
-    case 'brake': tip = end - 1.6; pipe(r, z0, end + 2.6); pipe(0.8, end + 3, end + 2.4, trim); for (const q of [1.7, -0.2]) box(g, dark, 2.5, 1.5, 1.3, 0, y, end + q, 0, 0.3); pipe(0.62, end + 2.4, tip, dark); break;
-    case 'light': tip = -21.5; pipe(r * 0.85, z0, tip); for (let i = 0; i < 5; i++) pipe(r * 1.05, -12.4 - i * 1.5, -12.8 - i * 1.5, dark); pipe(r * 1.15, tip + 0.7, tip, trim); break;
-    case 'tube': tip = end - 5; pipe(r, z0, tip); for (let i = 0; i < 3; i++) pipe(r * 1.08, z0 - 1.5 - i * 1.6, z0 - 2 - i * 1.6, dark); pipe(r * 1.12, tip + 0.8, tip, trim); break;
-    case 'stub': tip = z0 + (end - z0) * 0.6; pipe(r, z0, tip); pipe(r * 1.12, tip + 0.7, tip, trim); break;
+    case 'long': tip = end - Math.max(1.8, len * 0.38); pipe(r, z0, tip); dress(tip); pipe(r * 1.22, tip + 0.7, tip, trim); break;
+    case 'short': tip = z0 - len * 0.4; pipe(r, z0, tip); dress(tip); pipe(r * 1.22, tip + 0.3, tip, trim); break;
+    case 'comp': { const s = Math.max(0.58, r * 1.55), a = end + 0.3; tip = a - 2.3; pipe(r, z0, a); dress(a); pipe(s, a, tip, dark); for (let i = 0; i < 3; i++) { const q = a - 0.55 - i * 0.6; box(g, light, s * 1.1, 0.12, 0.28, 0, y + s * 0.95, q, 0, 0.04); for (const x of [-1, 1]) box(g, light, 0.12, s * 0.8, 0.28, x * s * 0.95, y, q, 0, 0.04); } pipe(s * 1.06, a, a - 0.22, trim); break; }
+    case 'quiet': { const s = id === 'carbine' ? 0.8 : 0.72, a = end + (id === 'carbine' ? 2.2 : 0.15); tip = a - (id === 'carbine' ? 7.4 : 6); pipe(r, z0, a); pipe(s, a, tip, dark); pipe(s * 1.06, a, a - 0.5, trim); for (let i = 0; i < 3; i++) pipe(s * 1.03, a - 1.1 - i * 0.45, a - 1.25 - i * 0.45, STEEL()); break; }
+    case 'choke': tip = end - 1.2; pipe(r, z0, end + 1); dress(end + 1.2); pipe(r * 1.15, end + 1, tip, dark, r * 1.5); pipe(r * 1.3, end + 1.2, end + 0.95, trim); break;
+    case 'sawn': tip = -17.2; pipe(r, z0, tip); pipe(r * 1.08, tip + 0.3, tip, trim); break;
+    case 'brake': tip = end - 1.6; pipe(r, z0, end + 1.4, metal, r * 0.85); pipe(r * 1.35, end + 1.6, end + 1.2, trim); pipe(r, end + 1.3, tip, dark); for (const q of [0.5, -0.9]) box(g, dark, 1.7, 1, 0.9, 0, y, end + q, 0, 0.2); break;
+    case 'light': tip = end + 4; pipe(r * 0.85, z0, tip, metal, r * 0.7); for (let i = 0; i < 4; i++) pipe(r * 0.95, -15.8 - i * 0.9, -16.1 - i * 0.9, dark); pipe(r * 0.95, tip + 0.4, tip, trim); break;
+    case 'tube': tip = end - 3.6; pipe(r, z0, tip); for (let i = 0; i < 3; i++) pipe(r * 1.05, end + 2 - i * 1.6, end + 1.6 - i * 1.6, dark); pipe(r * 1.1, tip + 0.6, tip, trim); break;
+    case 'stub': tip = -13.2; pipe(r, z0, tip); pipe(r * 1.12, tip + 0.4, tip, trim); break;
   }
-  gun.parts.barrel = g; gun.muzzle.position.set(0, y, tip - 0.2);
+  hole(tip, b === 'tube' || b === 'stub' ? r * 0.84 : r * 0.6); gun.parts.fitBarrel = g; gun.muzzle.position.set(0, y, tip - 0.2);
 }
 
-/** Puts the chosen parts on a gun from buildGun. `accent` may come from a skin and only colors the trim rings. */
+/**
+ * Puts the chosen parts on a gun from buildGun. `accent` may come from a skin and only colors the trim rings.
+ * Parts live in parts.optic and parts.fitBarrel; parts.barrel is the launcher's own hinge.
+ */
 export function fitGun(gun: Gun, id: WeaponId, fit: Fit = STOCK, accent?: T.Material): Gun {
-  const trim = accent ?? paint(0x8b949a, 0.35, 0.6);
-  if (fit[0] !== 'std') { gun.parts.sight?.removeFromParent(); addOptic(gun, fit[0], trim); }
-  if (fit[1] !== 'std') { gun.parts.tip?.removeFromParent(); addBarrel(gun, id, fit[1], trim); }
-  for (const p of [gun.parts.optic, gun.parts.barrel]) if (p) p.userData.noSkin = true;
+  const trim = accent ?? paint(0x8b949a, 0.35, 0.6), { sight, tip } = gun.parts;
+  if (fit[0] !== 'std') { sight?.removeFromParent(); addOptic(gun, id, fit[0], trim); }
+  if (fit[1] !== 'std') { const old = tip?.children.find((o) => o instanceof T.Mesh) as T.Mesh | undefined; tip?.removeFromParent(); addBarrel(gun, id, fit[1], (old?.material as T.Material) ?? STEEL(), trim); }
+  for (const p of [gun.parts.optic, gun.parts.fitBarrel]) if (p) p.userData.noSkin = true;
   return gun;
 }
 export const buildFitted = (id: WeaponId, fit: Fit = STOCK) => fitGun(buildGun(id), id, fit);
