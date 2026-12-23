@@ -1,8 +1,10 @@
 // The weapon in your hands. All motion is procedural: springs for kick, and a short routine per weapon for reloads.
 import * as T from 'three';
 import { clamp } from '../shared/math.ts';
-import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
-import { buildGun, paint, type Gun } from './models.ts';
+import { fitted, type Fit } from '../shared/attachments.ts';
+import type { WeaponId } from '../shared/weapons.ts';
+import { buildFitted } from './attachments.ts';
+import { paint, type Gun } from './models.ts';
 import { tex } from './textures.ts';
 
 const KICK: Record<WeaponId, [number, number, number]> = { revolver: [4.4, 0.34, 0.09], pistol: [1.8, 0.12, 0.04], autopistol: [1, 0.05, 0.05], shotgun: [6, 0.26, 0.05], smg: [1.1, 0.03, 0.03], carbine: [1.7, 0.045, 0.03], longrifle: [6.5, 0.24, 0.05], ricochet: [3.4, 0.16, 0.04], blade: [0, 0, 0] };
@@ -10,7 +12,7 @@ const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const span = (t: number, a: number, b: number) => ease((t - a) / (b - a));
 
 export class ViewModel {
-  scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig = new T.Group(); private gun!: Gun; private id: WeaponId | null = null; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = [];
+  scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig = new T.Group(); private gun!: Gun; private id: WeaponId | null = null; private fit = ''; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = [];
   private kz = 0; private kr = 0; private kt = 0; private vz = 0; private vr = 0; private sx = 0; private sy = 0; private bob = 0; private air = 0; private shotAt = 9; private time = 0; private slash = 1; private slashDir = 1; private skin: T.Material; private cuff: T.Material; private spinV = 0; private light: T.PointLight;
   constructor(color: number, sun: number, sky: number, env: T.Texture | null) {
     this.scene.environment = env; this.scene.environmentIntensity = 0.7;
@@ -18,8 +20,8 @@ export class ViewModel {
     this.skin = paint(0x2b3034, 0.7, 0.1); this.cuff = paint(color, 0.8);
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: tex('flash'), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); this.flash.visible = false;
   }
-  private set(id: WeaponId) {
-    this.id = id; this.rig.clear(); this.gun = buildGun(id); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.gun.muzzle.add(this.flash); this.hands = [];
+  private set(id: WeaponId, fit: Fit) {
+    this.id = id; this.fit = fit.join(); this.rig.clear(); this.gun = buildFitted(id, fit); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.gun.muzzle.add(this.flash); this.hands = [];
     const mk = (at: [number, number, number], s: number) => {
       const g = new T.Group(); g.position.set(...at); const palm = new T.Mesh(new T.SphereGeometry(1.5, 12, 10), this.skin); palm.scale.set(0.95, 1.15, 1.25); g.add(palm);
       for (let i = 0; i < 4; i++) { const f = new T.Mesh(new T.CapsuleGeometry(0.44, 1.5, 3, 8), this.skin); f.position.set(-s * 0.95, 0.95 - i * 0.72, -0.75); f.rotation.set(0, 0.3 * s, Math.PI / 2); g.add(f); }
@@ -27,15 +29,15 @@ export class ViewModel {
     };
     mk(this.gun.hand, 1); if (this.gun.off) mk(this.gun.off, -1);
   }
-  fire() {
+  fire(quiet = false) {
     if (!this.id) return; const k = KICK[this.id]; this.vz += k[0] * 26; this.vr += k[1] * 26; this.kt += (Math.random() - 0.5) * k[2] * 2; this.shotAt = 0;
-    if (this.id === 'blade') { this.slash = 0; this.slashDir *= -1; return; } this.flash.visible = true; this.ft = 0.04; (this.flash.material as T.SpriteMaterial).rotation = Math.random() * 6; this.flash.scale.setScalar({ revolver: 10, shotgun: 12, longrifle: 11, carbine: 7, smg: 6 }[this.id as string] ?? 5); this.light.intensity = 900; this.spinV = 14;
+    if (this.id === 'blade') { this.slash = 0; this.slashDir *= -1; return; } this.spinV = 14; if (quiet) return; this.flash.visible = true; this.ft = 0.04; (this.flash.material as T.SpriteMaterial).rotation = Math.random() * 6; this.flash.scale.setScalar({ revolver: 10, shotgun: 12, longrifle: 11, carbine: 7, smg: 6 }[this.id as string] ?? 5); this.light.intensity = 900;
   }
   look(dx: number, dy: number) { this.sx = clamp(this.sx + dx * 9, -1.6, 1.6); this.sy = clamp(this.sy + dy * 9, -1.4, 1.4); }
   muzzleWorld(cam: T.Camera, o: T.Vector3) { if (!this.gun) return o.setFromMatrixPosition(cam.matrixWorld); this.gun.muzzle.getWorldPosition(o); o.x *= 1; o.applyMatrix4(cam.matrixWorld); return o; }
-  update(dt: number, s: { weapon: WeaponId; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number }, aspect: number) {
-    if (s.weapon !== this.id) this.set(s.weapon);
-    this.time += dt; this.shotAt += dt; const g = this.gun, w = WEAPONS[s.weapon], p = g.parts; this.cam.aspect = aspect; this.cam.updateProjectionMatrix();
+  update(dt: number, s: { weapon: WeaponId; fit: Fit; aim: number; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number }, aspect: number) {
+    if (s.weapon !== this.id || s.fit.join() !== this.fit) this.set(s.weapon, s.fit);
+    this.time += dt; this.shotAt += dt; const g = this.gun, w = fitted(s.weapon, s.fit), p = g.parts; this.cam.aspect = aspect; this.cam.updateProjectionMatrix();
     if ((this.ft -= dt) <= 0) { this.flash.visible = false; this.light.intensity = 0; }
     // Kick springs
     for (let i = 0; i < 2; i++) { const h = dt / 2; this.vz += (-this.kz * 320 - this.vz * 26) * h; this.kz += this.vz * h; this.vr += (-this.kr * 260 - this.vr * 22) * h; this.kr += this.vr * h; } this.kt *= Math.exp(-dt * 12);
@@ -64,6 +66,8 @@ export class ViewModel {
     if (p.spin) { this.spinV *= Math.exp(-dt * 9); p.spin.rotation.z += this.spinV * dt; }
     if (off && g.off) off.position.set(g.off[0] + ox, g.off[1] + oy, g.off[2] + oz);
     if (s.weapon === 'blade') { this.slash = Math.min(1, this.slash + dt / 0.3); const k = Math.sin(this.slash * Math.PI), d = this.slashDir; ry += k * 1.2 * d; rz += k * 0.9 * d; x -= k * 6 * (d > 0 ? 1 : 0.4); z -= k * 6; y += k * 2.2; rx += 0.5 - k * 0.7; }
+    // Aiming brings the fitted sight onto the center line. The kick stays, but small, so the sight never hides the target
+    if (s.aim > 0 && g.aim) { const k = ease(s.aim), m = (a: number, b: number) => a + (b - a) * k; x = m(x, -g.aim[0]); y = m(y, -g.aim[1]); z = m(z, -11 - g.aim[2] + this.kz * 0.3); rx = m(rx, this.kr * 0.08); ry = m(ry, 0); rz = m(rz, 0); }
     this.rig.position.set(x * s.side, y, z); this.rig.rotation.set(rx, ry, rz);
   }
 }

@@ -7,6 +7,8 @@ import { GADGETS, GADGET_IDS } from '../shared/gadgets.ts';
 import { MAPS, MAP_IDS } from '../shared/maps.ts';
 import { BUILD_KINDS } from '../shared/objects.ts';
 import { PRIMARIES, SIDEARMS, WEAPONS, type WeaponId } from '../shared/weapons.ts';
+import { STOCK, validFit, type Fit } from '../shared/attachments.ts';
+import { mountFitPicker } from './attachments.ts';
 import { Sound } from './audio.ts';
 import { CROSS_COLORS, CROSS_PRESETS, crossCode, crossFrom, drawCross, type Cross } from './crosshair.ts';
 import { Game } from './game.ts';
@@ -23,6 +25,10 @@ const SERVER = document.querySelector<HTMLMetaElement>('meta[name="showdown-serv
 const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
 const s = loadSettings(), touch = isTouch(), snd = new Sound(), input = new Input(canvas, s, touch), hud = new Hud(ui, s, input);
 snd.volume = s.vol;
+// Each weapon remembers its own parts. Anything saved that no longer fits falls back to standard, so the server never refuses the loadout
+if (!s.fits || typeof s.fits !== 'object') s.fits = {};
+const fitOf = (id: WeaponId): Fit => validFit(id, s.fits[id]) ?? STOCK, useFits = () => { s.load = { ...s.load, fit: { primary: fitOf(s.load.primary), side: fitOf(s.load.side) } }; };
+useFits();
 const quality = (): Quality => (s.quality === 'auto' ? (touch || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high') : s.quality);
 let r: T.WebGLRenderer;
 try { r = new T.WebGLRenderer({ canvas, antialias: quality() === 'high' || devicePixelRatio < 2, powerPreference: 'high-performance' }); } catch { h('div', 'sheet', '', ui).append(h('div', 'card small', 'This browser has WebGL switched off, so the game cannot draw. Turn on hardware acceleration and reload.')); throw new Error('no webgl'); }
@@ -34,7 +40,7 @@ let game: Game | null = null, sheet: HTMLElement | null = null, tab: 'bot' | 'fr
 let back: { stage: Stage; body: Body; char: string; map: string } | null = null, cam = new T.PerspectiveCamera(38, 1, 1, 9000), t0 = 0;
 
 // ---------- backdrop: the chosen character standing in the chosen arena ----------
-function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
+function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary, fitOf(s.load.primary)); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
 
 // ---------- menu ----------
 const menu = h('div', 'menu', '', ui);
@@ -57,10 +63,12 @@ function close() { sheet?.remove(); sheet = null; }
 function resume() { close(); if (game) { game.paused = false; input.active = true; input.lock(); } }
 function head(c: HTMLElement, t: string, done: () => void, label = 'Done') { const d = h('div', 'head', '', c); h('h2', '', t, d); const b = h('button', 'go alt', label, d); b.style.cssText = 'padding:9px 18px;font-size:24px'; b.onclick = done; b.id = 'done'; }
 function loadout() {
-  const c = open(), live = game; head(c, 'Loadout', () => { if (live) { live.link.send({ t: 'load', l: s.load }); resume(); } else { close(); back!.char = ''; draw(); } });
-  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = gunPicture(id); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); snd.play('draw'); saveSettings(s); loadout(); }; } };
+  const top = sheet?.dataset.is === 'loadout' ? sheet.firstElementChild!.scrollTop : 0, c = open(), live = game; head(c, 'Loadout', () => { if (live) { live.link.send({ t: 'load', l: s.load }); resume(); } else { close(); back!.char = ''; draw(); } });
+  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = gunPicture(id, fitOf(id)); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); useFits(); snd.play('draw'); saveSettings(s); loadout(); }; }
+    mountFitPicker(f, cur, () => fitOf(cur), (n) => { s.fits = { ...s.fits, [cur]: n }; useFits(); saveSettings(s); snd.start(); snd.play('ui'); (g.querySelector('.on img') as HTMLImageElement).src = gunPicture(cur, n); }, gunPicture); };
   wep('Primary', PRIMARIES, s.load.primary, (w) => { s.load = { ...s.load, primary: w }; }); wep('Sidearm', SIDEARMS, s.load.side, (w) => { s.load = { ...s.load, side: w }; });
   const f = h('div', '', '', c); h('h3', '', 'Gadgets, choose two', f); const g = h('div', 'opts', '', f); for (const id of GADGET_IDS) { const d = GADGETS[id], i = s.load.gad.indexOf(id), e = h('button', `opt${i >= 0 ? ' on' : ''}`, '', g); h('b', '', `${d.name}${i >= 0 ? ` (${i + 1})` : ''}`, e); h('span', '', `${d.text} ${d.charges > 1 ? `${d.charges} charges.` : 'One charge.'}`, e); h('span', '', `Counter: ${d.counter}`, e).style.color = '#a83322'; e.onclick = () => { if (i < 0) s.load = { ...s.load, gad: [s.load.gad[1], id] }; saveSettings(s); snd.play('ui'); loadout(); }; }
+  sheet!.dataset.is = 'loadout'; c.scrollTop = top;
 }
 function settings() {
   const c = open(); head(c, 'Settings', () => (game ? pause() : (close(), draw()))); const g = h('div', 'setgrid', '', c);
@@ -86,8 +94,8 @@ function help() {
   const sec = (t: string, ...ps: string[]) => { const d = h('div', '', '', g); h('h3', '', t, d); for (const p of ps) h('p', '', p, d); };
   sec('A round', 'You get 30 seconds to place cover on your own half, then you fight. What you build stays for later rounds until somebody breaks it.', 'With 50 seconds left the zone in the centre opens. Hold it alone for five seconds to win. After time runs out, standing outside it costs health.');
   sec('Building', touch ? 'Pick a piece, look at the floor, tap Place. Green can be placed. Red tells you why not.' : `Keys 1 to 7 or the wheel pick a piece. Click places it, ${keyName(k.turn)} rotates, right-click removes. Green can be placed. Red tells you why not.`, 'No piece can close a route or shut anyone in. The game checks every placement.');
-  sec('Moving', touch ? 'Left thumb moves. Push it all the way to sprint, or only halfway to walk without a sound. Drag on the right to look.' : `WASD to move, ${keyName(k.sprint)} to sprint, ${keyName(k.walk)} to walk without a sound, ${keyName(k.crouch)} to crouch. Crouch while sprinting to slide.`, 'Tap the opposite direction to stop dead: most weapons are only accurate when you stand still.', 'Hold jump to keep hopping. In the air, turn and strafe the same way without pressing forward to gain speed.');
-  sec('Fighting', touch ? 'Dragging from the Fire button also aims.' : `Left mouse fires, right mouse scopes the Longbow, ${keyName(k.reload)} reloads. 1, 2 and 3 switch weapons.`, 'Heavy rounds go through crates and thin metal. Everything placed can be destroyed.', touch ? 'Hold a gadget to preview it, let go to use it.' : `${keyName(k.g1)} and ${keyName(k.g2)} use gadgets, ${keyName(k.ability)} your ability. Hold to preview, let go to use.`, `Your ultimate${touch ? '' : ` (${keyName(k.ult)})`} is ready after ${RULES.ultRounds} rounds, win or lose. Your rival hears it coming just before it starts.`);
+  sec('Moving', touch ? 'Left thumb moves, and pushing it all the way sprints. Drag on the right to look.' : `WASD to move, ${keyName(k.sprint)} to sprint, ${keyName(k.crouch)} to crouch. Crouch while sprinting to slide.`, 'Tap the opposite direction to stop dead: most weapons are only accurate when you stand still.', 'Hold jump to keep hopping. In the air, turn and strafe the same way without pressing forward to gain speed.');
+  sec('Fighting', touch ? 'Dragging from the Fire button also aims.' : `Left mouse fires, right mouse aims a weapon with a sight, ${keyName(k.reload)} reloads. 1, 2 and 3 switch weapons.`, 'Heavy rounds go through crates and thin metal. Everything placed can be destroyed.', touch ? 'Hold a gadget to preview it, let go to use it.' : `${keyName(k.g1)} and ${keyName(k.g2)} use gadgets, ${keyName(k.ability)} your ability. Hold to preview, let go to use.`);
 }
 function pause() { if (!game) return; game.paused = game.link.local; const c = open(true); h('h2', '', game.link.local ? 'Paused' : 'Menu', c); const b = (t: string, f: () => void, a = '') => (h('button', `go ${a}`, t, c).onclick = f); b('Resume', resume); if (game.phase === 'build') b('Loadout', loadout, 'alt'); b('Crosshair', crosshair, 'alt'); b('Settings', settings, 'alt'); b('How to play', help, 'alt'); if (game.link.local) b('Tune movement', tune, 'alt'); b('Leave match', leave, 'alt'); }
 /** Live movement tuning for bot matches. */

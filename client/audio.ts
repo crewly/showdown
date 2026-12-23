@@ -36,8 +36,8 @@ export class Sound {
   }
   private click(o: AudioNode, t: number, f: number, g: number) { this.hiss(o, t, 'bandpass', f, f * 0.7, 4, 0.03, g); this.tone(o, t, 'square', f * 0.35, f * 0.2, 0.015, g * 0.2); }
 
-  shot(w: WeaponId, at: At) {
-    if (!this.ctx) return; const t = this.ctx.currentTime, own = !at, o = this.bus(at, own ? 0.75 : 1.25, 420), v = 0.94 + Math.random() * 0.12;
+  shot(w: WeaponId, at: At, quiet = false) {
+    if (!this.ctx) return; const t = this.ctx.currentTime, own = !at; if (quiet) { const q = this.bus(at, own ? 0.5 : 0.55, 130); this.hiss(q, t, 'lowpass', 1500, 220, 0.7, 0.11, 1); this.tone(q, t, 'sine', 150, 60, 0.07, 0.5); this.click(q, t + 0.02, 1900, 0.25); return; } const o = this.bus(at, own ? 0.75 : 1.25, 420), v = 0.94 + Math.random() * 0.12;
     switch (w) {
       case 'revolver': this.hiss(o, t, 'lowpass', 7000, 300, 0.6, 0.34, 1.2); this.tone(o, t, 'sine', 170 * v, 36, 0.3, 1.25); this.tone(o, t, 'triangle', 620, 90, 0.07, 0.6); this.hiss(o, t + 0.05, 'bandpass', 900, 240, 0.7, 0.85, 0.24); if (own) this.click(o, t + 0.24, 2600, 0.22); break;
       case 'pistol': this.hiss(o, t, 'lowpass', 6500, 900, 0.6, 0.13, 0.85); this.tone(o, t, 'sine', 240 * v, 60, 0.12, 0.75); this.hiss(o, t + 0.02, 'bandpass', 1400, 500, 0.8, 0.28, 0.13); break;
