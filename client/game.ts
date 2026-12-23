@@ -10,7 +10,8 @@ import { actOf, heldAct, type ActId, type Out } from '../shared/motions.ts';
 import { clamp, dirFrom, lerp, wrap, yawTo, pitchTo } from '../shared/math.ts';
 import { Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, OBJECTS, ROT_STEPS, type ObjKind, type Placed } from '../shared/objects.ts';
-import { checkPlacement, type PlaceCtx } from '../shared/placement.ts';
+import { checkPlacement, type PlaceAsk, type PlaceCtx, type Verdict } from '../shared/placement.ts';
+import { snapPlacement } from '../shared/snap.ts';
 import { applyKick, B, clonePlayer, currentSpread, eyeOf, eyePos, newOut, shotDir, stepPlayer, ultOn, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
 import type { EntNet, Ev, Phase, Rival, SeatInfo, ServerMsg } from '../shared/protocol.ts';
 import type { Worn } from '../shared/skins.ts';
@@ -24,7 +25,7 @@ import type { Input } from './input.ts';
 import type { Link } from './link.ts';
 import { buildBody, type Body } from './models.ts';
 import { piecePictures } from './pieces.ts';
-import type { Settings } from './settings.ts';
+import { saveSettings, type Settings } from './settings.ts';
 import { Stage, TEAM, type Quality } from './stage.ts';
 import { ViewModel } from './viewmodel.ts';
 
@@ -138,7 +139,7 @@ export class Game {
 
   // ---------- building ----------
   /** Whole steps of 8 units, so that pieces line up easily. */
-  private ask(kind: ObjKind) { const p = this.spot!; return { kind, x: Math.round(p.x / 8) * 8, y: 0, z: Math.round(p.z / 8) * 8, rot: ((this.rot % ROT_STEPS) + ROT_STEPS) % ROT_STEPS }; }
+  private ask(kind: ObjKind): PlaceAsk { const p = this.spot!; return { kind, x: Math.round(p.x / 8) * 8, y: 0, z: Math.round(p.z / 8) * 8, rot: ((this.rot % ROT_STEPS) + ROT_STEPS) % ROT_STEPS }; }
   private own(id: number) { const o = this.objects.get(id); return o && o.owner === this.you ? o : null; }
   private at(x: number, y: number) { return this.board.pick(x, y, innerWidth, innerHeight, this.world); }
   /** Touch: a tap picks up one of your pieces, or puts the held piece there. */
@@ -158,11 +159,16 @@ export class Game {
       if (this.hover) { this.ghostOk = false; this.stage.showGhost(this.objects.get(this.hover)!, 'pick'); return; } kind = this.spot && !this.hud.over ? this.item : null;
     } else if (this.phase === 'live' && p.alive) { if ((held & B.G1 && p.gad[0] === 'wall' && p.gadN[0] > 0) || (held & B.G2 && p.gad[1] === 'wall' && p.gadN[1] > 0)) kind = 'snapwall'; else if (held & B.ABILITY && CHARACTERS[p.char].ability.id === 'fabricate' && p.abN > 0) kind = 'crate'; }
     if (!kind) { this.ghostOk = false; this.stage.showGhost(null, 'ok'); return; }
-    const a = build ? this.ask(kind) : quickSpot(p, this.world, kind), key = [a.kind, a.x, a.z, a.rot, this.nav.version, build, build || `${p.x | 0},${p.y | 0},${p.z | 0}`].join(); let r = this.checked; if (key !== this.checkKey || !r) { this.checkKey = key; r = this.checked = checkPlacement(a, this.ctx(build)); }
+    const a = build ? this.ask(kind) : quickSpot(p, this.world, kind), key = [a.kind, a.x, a.z, a.rot, this.nav.version, build, build ? this.s.snap : `${p.x | 0},${p.y | 0},${p.z | 0}`].join(); let r = this.checked;
+    if (key !== this.checkKey || !r) {
+      const was = this.snapped; this.checkKey = key; if (build && this.s.snap) { const q = snapPlacement(a, this.ctx(true)); this.put = q.ask; this.snapped = q.snapped; r = q.verdict; } else { this.put = a; this.snapped = false; r = checkPlacement(a, this.ctx(build)); }
+      this.checked = r; if (this.snapped && !was && r.ok) this.snd.play('ui');
+    }
     const why = (build && this.cannot(kind)) || (r.ok ? '' : r.why);
-    this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y, z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, until: 0, phase: 0 }, why ? 'bad' : 'ok');
+    this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: this.put.x, y: r.y, z: this.put.z, rot: a.rot, hp: 1, max: 1, until: 0, phase: 0 }, why ? 'bad' : 'ok');
   }
-  private checkKey = ''; private checked: ReturnType<typeof checkPlacement> | null = null;
+  private checkKey = ''; private checked: Verdict | null = null; private put!: PlaceAsk; private snapped = false; // put: where the held piece would go, after snapping
+  setSnap() { this.s.snap = !this.s.snap; saveSettings(this.s); this.snd.play('ui'); this.hud.item(this); }
   /** Why this kind of piece can't be bought right now, or nothing. */
   cannot(k: ObjKind): string { const s = this.seats[this.you], d = OBJECTS[k]; if (!s) return ''; if (this.count() >= s.cap) return `All ${s.cap} pieces are placed`; if (d.most && this.count(k) >= d.most) return `Only ${d.most} of these`; return s.budget < d.cost ? 'Not enough budget' : ''; }
   /** Rounds still to play before the next build phase, after the current one. Null when no more building comes. */
@@ -172,7 +178,7 @@ export class Game {
   place() {
     if (this.phase !== 'build') return; if (this.hover) { this.pickUp(this.hover); return; } if (!this.item || !this.spot || this.hud.over) return;
     if (!this.ghostOk) { if (this.phase !== 'build') this.hud.toast(this.ghostWhy || 'Not here'); this.snd.play('deny'); return; }
-    this.link.send({ t: 'place', ...this.ask(this.item) }); if (this.input.touch) { this.item = null; this.spot = null; this.hud.item(this); }
+    this.link.send({ t: 'place', ...this.put }); if (this.input.touch) { this.item = null; this.spot = null; this.hud.item(this); }
   }
   /** Mouse: takes back the piece under the cursor, or puts away the one in hand. Touch: puts it away. */
   remove() { if (this.phase !== 'build') return; if (this.hover) { this.link.send({ t: 'sell', id: this.hover }); this.hover = 0; this.snd.play('pop'); } else if (this.item) this.choose(null); }

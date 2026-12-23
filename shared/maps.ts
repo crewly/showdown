@@ -44,37 +44,38 @@ export class Draft {
   }
 }
 
+// Both arenas are laid out so that players can build between what is already there. A gap that is meant to
+// take a piece is exactly one or two pieces wide (96 or 192). test/rules.ts lists them and tries each one.
 function kiln(): MapDef {
   const d = new Draft(), hx = 800, hz = 544;
   d.shell(hx, hz, 208);
-  // Spawn yard: a wall with three gaps
-  d.box(-592, -400, -576, -88, 0, 136);
-  d.box(-592, 88, -576, 400, 0, 136);
-  // Block in front of the middle gap so spawns never see each other
-  d.box(-464, -104, -416, 104, 0, 128, 'concrete');
-  // High walk along the near side, with a ramp at each end
-  d.ramp(-560, -544, -432, -416, 0, 96, 1);
-  d.box(-432, -544, -144, -416, 0, 96, 'concrete');
-  d.box(-400, -428, -272, -416, 96, 134, 'plaster');
-  d.ramp(-144, -544, -16, -432, 0, 96, 2);
-  // Low lane on the far side: a long building with a passage behind it
-  d.box(-432, 248, -304, 392, 0, 144);
-  d.box(-208, 248, -112, 392, 0, 144);
-  d.box(-304, 248, -208, 392, 104, 144); // lintel over a short tunnel
-  // Screens that cut the long views between the gaps
-  d.box(-330, -186, -310, -76, 0, 112, 'metal');
-  d.box(-520, 330, -500, 470, 0, 112, 'metal');
-  d.box(-396, 118, -376, 208, 0, 112, 'metal');
-  d.box(-500, -330, -400, -312, 0, 88, 'metal');
+  // Spawn yard: a wall with a wide middle door that always stays open, and four doors one piece wide
+  d.box(-592, -448, -576, -288, 0, 136);
+  d.box(-592, -192, -576, -96, 0, 136);
+  d.box(-592, 96, -576, 192, 0, 136);
+  d.box(-592, 288, -576, 448, 0, 136);
+  // Block in front of the middle door so spawns never see each other
+  d.box(-448, -96, -416, 96, 0, 128, 'concrete');
+  // High walk along the near side, one piece wide, with a ramp at each end
+  d.ramp(-560, -544, -432, -448, 0, 96, 1);
+  d.box(-432, -544, -144, -448, 0, 96, 'concrete');
+  d.box(-384, -460, -288, -448, 96, 134, 'plaster');
+  d.ramp(-144, -544, -16, -448, 0, 96, 2);
+  // Low lane on the far side: a long building with a tunnel through it and a passage behind it
+  d.box(-480, 288, -352, 448, 0, 144);
+  d.box(-256, 288, -160, 448, 0, 144);
+  d.box(-352, 288, -256, 448, 104, 144); // lintel over the tunnel
+  d.box(-432, 192, -416, 288, 0, 112, 'metal'); // wing that cuts the view from door to door
+  // Between the walk and the block
+  d.box(-352, -352, -256, -336, 0, 112, 'metal');
+  d.box(-320, -240, -288, -80, 0, 144, 'concrete');
   // Around the zone
-  d.box(-200, -232, -152, -184, 0, 144, 'concrete');
-  d.box(-176, 72, -160, 176, 0, 46, 'concrete');
-  d.box(-296, -40, -248, 8, 0, 52, 'wood');
-  d.box(-344, -296, -248, -280, 0, 88, 'metal');
-  d.keep(-800, -160, -592, 160); d.keep(-600, -544, -560, -400); d.keep(-616, -88, -552, 88); d.keep(-616, 400, -552, 544);
-  d.keep(-304, 220, -208, 420); d.keep(-16, -544, 40, -420); d.keep(-600, -544, -430, -416);
-  d.crit(-700, 0); d.crit(-650, -460); d.crit(-650, 460); d.crit(-256, 460); d.crit(-256, 200); d.crit(-500, 0); d.crit(-300, -480, 96); d.crit(0, -300);
-  d.protect.push({ x0: -130, z0: -130, x1: 130, z1: 130 });
+  d.box(-192, -240, -160, -192, 0, 144, 'concrete');
+  d.box(-208, 48, -184, 144, 0, 46, 'concrete');
+  d.box(-320, 80, -304, 192, 0, 112, 'metal');
+  d.keep(-800, -160, -608, 160); d.keep(-616, -96, -552, 96); d.keep(-16, -544, 40, -432);
+  d.crit(-700, 0); d.crit(-650, -460); d.crit(-650, 460); d.crit(-304, 496); d.crit(-360, 150); d.crit(-500, 0); d.crit(-300, -496, 96); d.crit(0, -300);
+  d.protect.push({ x0: -128, z0: -128, x1: 128, z1: 128 });
   d.critical.push({ x: 0, y: 0, z: 0 });
   return {
     id: 'kiln', name: 'Kiln', text: 'Prison boiler block. High walk on your right, tunnel on your left, open middle.', hx, hz, brushes: d.brushes,
@@ -87,10 +88,10 @@ function kiln(): MapDef {
 function overpass(): MapDef {
   const d = new Draft(), hx = 704, hz = 512;
   d.shell(hx, hz, 224);
-  // Spawn yard
-  d.box(-520, -512, -504, -300, 0, 150);
-  d.box(-520, -150, -504, 150, 0, 150);
-  d.box(-520, 300, -504, 512, 0, 150);
+  // Spawn yard: a long wall in front of the spawn, and four doors one piece wide
+  d.box(-512, -416, -496, -288, 0, 150);
+  d.box(-512, -192, -496, 192, 0, 150);
+  d.box(-512, 288, -496, 416, 0, 150);
   // Bridge over the middle, running across the lanes
   d.both = false;
   d.box(-64, -272, 64, 272, 104, 120, 'metal');
@@ -98,25 +99,22 @@ function overpass(): MapDef {
   d.box(-64, -288, -48, -272, 0, 120, 'concrete'); d.box(48, -288, 64, -272, 0, 120, 'concrete');
   // Landing at each end of the bridge, reached by a ramp from the owner's side
   d.box(-64, -512, 64, -272, 104, 120, 'concrete');
-  d.box(-64, -512, 64, -480, 0, 104, 'concrete');
-  d.ramp(-224, -512, -64, -400, 0, 120, 1);
+  d.box(-64, -512, 64, -448, 0, 104, 'concrete');
+  d.ramp(-224, -512, -64, -416, 0, 120, 1);
   // Rails with gaps
   d.box(-64, -240, -56, -96, 120, 156, 'metal'); d.box(-64, 40, -56, 180, 120, 156, 'metal');
   // Screens under the bridge cut the long views between the doors
-  d.box(-8, -256, 8, -150, 0, 104, 'concrete');
+  d.box(-8, -352, 8, -160, 0, 104, 'concrete');
   // Ground cover
-  d.box(-344, -72, -296, 150, 0, 112, 'concrete');
-  d.box(-430, -236, -410, -128, 0, 112, 'metal');
-  d.box(-300, -390, -280, -296, 0, 112, 'metal');
-  d.box(-456, 330, -436, 420, 0, 112, 'metal');
-  d.box(-232, 184, -120, 216, 0, 112);
-  d.box(-232, 216, -200, 344, 0, 112);
-  d.box(-200, -168, -152, -120, 0, 50, 'wood');
-  d.box(-400, -264, -304, -248, 0, 46, 'concrete');
-  d.box(-376, 330, -328, 378, 0, 98, 'wood');
-  d.keep(-704, -150, -520, 150); d.keep(-552, -300, -472, -150); d.keep(-552, 150, -472, 300);
-  d.keep(-270, -512, 80, -390); d.keep(-80, -300, 80, 300); d.protect.push({ x0: -130, z0: -130, x1: 130, z1: 130 });
-  d.crit(-620, 0); d.crit(-600, -400); d.crit(-600, 400); d.crit(-440, 0); d.crit(-160, 420); d.crit(0, -420, 120); d.crit(-250, -330);
+  d.box(-400, -96, -352, 96, 0, 112, 'concrete');
+  d.box(-368, -320, -352, -192, 0, 112, 'metal');
+  d.box(-192, -128, -176, -32, 0, 112, 'metal');
+  d.box(-256, 64, -160, 96, 0, 112);
+  d.box(-256, 96, -224, 192, 0, 112);
+  d.box(-400, 320, -352, 416, 0, 98, 'wood');
+  d.keep(-704, -160, -528, 160);
+  d.keep(-272, -512, 80, -400); d.keep(-80, -288, 80, 288); d.protect.push({ x0: -128, z0: -128, x1: 128, z1: 128 });
+  d.crit(-620, 0); d.crit(-600, -400); d.crit(-600, 400); d.crit(-448, -150); d.crit(-160, 420); d.crit(0, -420, 120); d.crit(-250, -330);
   d.critical.push({ x: 0, y: 0, z: 0 }, { x: 0, y: 120, z: 0 });
   return {
     id: 'overpass', name: 'Overpass', text: 'Old wash block with a steel bridge over the zone. Tight, quick, two levels.', hx, hz, brushes: d.brushes,

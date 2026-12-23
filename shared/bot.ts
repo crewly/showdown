@@ -7,7 +7,7 @@ import type { Brain, Match, Seat } from './match.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
 import { DRUM, OBJECTS, type ObjKind } from './objects.ts';
-import { checkPlacement } from './placement.ts';
+import { snapPlacement } from './snap.ts';
 import { B, currentSpread, eyeOf, eyePos, weaponOf, type Cmd, type PState } from './player.ts';
 import type { Loadout } from './protocol.ts';
 import { DISC, type WeaponId } from './weapons.ts';
@@ -144,7 +144,8 @@ export class Bot implements Brain {
     let done = false; const ctx = m.placeCtx(me, true);
     for (let i = 0; i < 8 && !done; i++) {
       const w = i * 12, x = job.x + this.r(-w, w), z = job.z + this.r(-w, w), rot = job.rot + (i > 2 ? 3 * Math.floor(this.r(-1, 2)) : 0);
-      if (checkPlacement({ kind: job.kind, x, y: 0, z, rot }, ctx).ok) done = m.place(me, job.kind, x, 0, z, rot);
+      const { ask, verdict } = snapPlacement({ kind: job.kind, x, y: 0, z, rot }, ctx);
+      if (verdict.ok) done = m.place(me, ask.kind, ask.x, 0, ask.z, ask.rot);
     }
     if (done || ++job.tries > 1) this.plan.shift();
   }

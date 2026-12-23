@@ -59,7 +59,7 @@ export function buildPiece(kind: ObjKind, team: number, pw: Paintwork): T.Group 
     case 'wall':
       for (const s of [-1, 1]) { k.box('dark', 9, h, d, s * (w / 2 - 4.5), 0, 0, 1); k.box('rust', w / 2 - 11, h - 20, 5.4, s * (w / 4 - 4), 10); }
       k.box('dark', w - 18, 9, d, 0, 0, 0, 1).box('dark', w - 18, 9, d, 0, h - 9, 0, 1).box('steel', 8, h - 18, 8, 0, 9); for (const y of [34, 63]) k.box('steel', w - 18, 6, 8.4, 0, y);
-      rivets(k, [-46, -31, -16, 16, 31, 46], [37, 66], 4.4); rivets(k, [-51.5, 51.5], [12, 30, 49, 68, 86], d / 2); k.box('team', w - 22, 3.4, 9.2, 0, 77); break;
+      rivets(k, [-38, -26, -14, 14, 26, 38], [37, 66], 4.4); rivets(k, [-43.5, 43.5], [12, 30, 49, 68, 86], d / 2); k.box('team', w - 22, 3.4, 9.2, 0, 77); break;
     case 'slit': {
       const { y0, y1, post } = SLIT, e = w / 2 - post / 2; k.box('concrete', w, y0, d, 0, 0, 0, 1.4).box('concrete', w, h - y1, d, 0, y1, 0, 1.4); for (const s of [-1, 1]) k.box('concrete', post, y1 - y0, d - 0.6, s * e, y0);
       for (const y of [y0 - 3.4, y1]) k.box('dark', w - post * 2 + 8, 3.4, d + 2, 0, y); for (const s of [-1, 1]) k.box('dark', 3, y1 - y0, d + 2, s * (w / 2 - post - 1), y0);

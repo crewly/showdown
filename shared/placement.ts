@@ -16,13 +16,21 @@ export interface PlaceCtx {
   building: boolean; // build phase: anywhere on your own half, seen from above, so the topmost floor counts
 }
 const tr = newTrace();
-export const SNAP = 4;
+export const FINE = 0.25; // fine enough for two pieces to meet without a gap
 
-export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Placed } | { ok: false; why: string; y: number } {
+export type Verdict = { ok: true; obj: Placed } | { ok: false; why: string; y: number };
+export function checkPlacement(a: PlaceAsk, c: PlaceCtx): Verdict {
+  const r = fits(a, c);
+  if (!r.ok || c.map.open) return r;
+  const why = c.nav.audit(brushesFor(r.obj), c.players);
+  return why ? { ok: false, why, y: r.obj.y } : r;
+}
+/** Everything but the check that all routes stay open, which is by far the slowest part. */
+export function fits(a: PlaceAsk, c: PlaceCtx): Verdict {
   const def = OBJECTS[a.kind];
   const no = (why: string, y = 0) => ({ ok: false as const, why, y });
   if (!def || ![a.x, a.y, a.z, a.rot].every(Number.isFinite)) return no('Invalid request');
-  const x = Math.round(a.x / SNAP) * SNAP, z = Math.round(a.z / SNAP) * SNAP;
+  const x = Math.round(a.x / FINE) * FINE, z = Math.round(a.z / FINE) * FINE;
   const rot = ((Math.round(a.rot) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS, ang = rot * 15 * DEG;
   const hw = def.w / 2, hd = def.d / 2, cos = Math.cos(ang), sin = Math.sin(ang);
   if (Math.abs(x) > c.map.hx || Math.abs(z) > c.map.hz) return no('Outside the arena');
@@ -59,8 +67,5 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
   }
   for (const k of c.keepClear) if (Math.abs(k.y - y) < 80 && rectsOverlap(x, z, hw, hd, ang, k.x, k.z, k.r, k.r, 0)) return no('Too close to a gadget', y);
 
-  const obj: Placed = { id: 0, kind: a.kind, owner: c.owner, x, y, z, rot, hp: def.hp, max: def.hp, until: 0, phase: 0 };
-  const why = c.map.open ? null : c.nav.audit(brushesFor(obj), c.players);
-  if (why) return no(why, y);
-  return { ok: true, obj };
+  return { ok: true, obj: { id: 0, kind: a.kind, owner: c.owner, x, y, z, rot, hp: def.hp, max: def.hp, until: 0, phase: 0 } };
 }

@@ -3,16 +3,18 @@ import { boxBrush, type Brush, type Mat } from './world.ts';
 
 export type ObjKind = 'barrier' | 'wall' | 'slit' | 'bars' | 'steps' | 'drum' | 'crate' | 'snapwall';
 export interface ObjDef { kind: ObjKind; name: string; text: string; w: number; h: number; d: number; cost: number; hp: number; pen: number; mat: Mat; build: boolean; most?: number }
+/** Every long piece is this wide, and the gaps between the arenas' fixed cover are one or two of these. */
+export const SPAN = 96;
 /** Few pieces, and no two that do the same job. build: false means only a gadget or an ability makes it. */
 export const OBJECTS: Record<ObjKind, ObjDef> = {
-  barrier: { kind: 'barrier', name: 'Barrier', text: 'Stops every bullet. Crouch behind it, shoot over it, or jump it.', w: 96, h: 46, d: 22, cost: 100, hp: 520, pen: 9, mat: 'concrete', build: true },
-  wall: { kind: 'wall', name: 'Steel wall', text: 'Closes a sightline. Only the Longbow shoots through.', w: 112, h: 98, d: 10, cost: 150, hp: 420, pen: 2, mat: 'metal', build: true },
-  slit: { kind: 'slit', name: 'Gun slit', text: 'Shoot through the gap at standing height. Your head is all they can hit.', w: 100, h: 104, d: 18, cost: 200, hp: 380, pen: 9, mat: 'concrete', build: true },
-  bars: { kind: 'bars', name: 'Cell bars', text: 'Stops feet, not bullets. Sends your rival the long way round.', w: 112, h: 96, d: 8, cost: 75, hp: 160, pen: 0, mat: 'mesh', build: true },
-  steps: { kind: 'steps', name: 'Steps', text: 'Climb up and shoot over the walls, in plain view.', w: 104, h: 78, d: 60, cost: 150, hp: 600, pen: 9, mat: 'concrete', build: true },
+  barrier: { kind: 'barrier', name: 'Barrier', text: 'Stops every bullet. Crouch behind it, shoot over it, or jump it.', w: SPAN, h: 46, d: 22, cost: 100, hp: 520, pen: 9, mat: 'concrete', build: true },
+  wall: { kind: 'wall', name: 'Steel wall', text: 'Closes a sightline. Only the Longbow shoots through.', w: SPAN, h: 98, d: 10, cost: 150, hp: 420, pen: 2, mat: 'metal', build: true },
+  slit: { kind: 'slit', name: 'Gun slit', text: 'Shoot through the gap at standing height. Your head is all they can hit.', w: SPAN, h: 104, d: 18, cost: 200, hp: 380, pen: 9, mat: 'concrete', build: true },
+  bars: { kind: 'bars', name: 'Cell bars', text: 'Stops feet, not bullets. Sends your rival the long way round.', w: SPAN, h: 96, d: 8, cost: 75, hp: 160, pen: 0, mat: 'mesh', build: true },
+  steps: { kind: 'steps', name: 'Steps', text: 'Climb up and shoot over the walls, in plain view.', w: SPAN, h: 78, d: 60, cost: 150, hp: 600, pen: 9, mat: 'concrete', build: true },
   drum: { kind: 'drum', name: 'Fuel drum', text: 'Shoot it and it blows up. Hurts anyone close, you included.', w: 28, h: 42, d: 28, cost: 75, hp: 45, pen: 9, mat: 'metal', build: true, most: 2 },
   crate: { kind: 'crate', name: 'Crate', text: '', w: 50, h: 50, d: 50, cost: 0, hp: 190, pen: 1, mat: 'wood', build: false },
-  snapwall: { kind: 'snapwall', name: 'Snap wall', text: '', w: 104, h: 84, d: 10, cost: 0, hp: 240, pen: 9, mat: 'metal', build: false },
+  snapwall: { kind: 'snapwall', name: 'Snap wall', text: '', w: SPAN, h: 84, d: 10, cost: 0, hp: 240, pen: 9, mat: 'metal', build: false },
 };
 export const BUILD_KINDS = (Object.keys(OBJECTS) as ObjKind[]).filter((k) => OBJECTS[k].build);
 export const ROT_STEPS = 24; // 15 degrees each
