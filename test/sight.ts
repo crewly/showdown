@@ -1,0 +1,5 @@
+import { MAPS, worldFor } from '../shared/maps.ts'; import { Nav, LAYERS } from '../shared/nav.ts';
+for (const id in MAPS) { const m = MAPS[id](), w = worldFor(m), n = new Nav(m, w), L: number[] = [], R: number[] = [];
+  for (let i = 0; i < n.count; i++) if (n.ok[i] && n.y[i] < 5) { const x = n.cx(i), z = n.cz(i); if ((Math.round(x / 16) + 2 * Math.round(z / 16)) % 5) continue; if (x < -m.hx * 0.5) L.push(i); if (x > m.hx * 0.5) R.push(i); }
+  let c = 0; const bins: Record<string, number> = {}; for (const a of L) for (const b of R) if (w.sees({ x: n.cx(a), y: 64, z: n.cz(a) }, { x: n.cx(b), y: 64, z: n.cz(b) })) { c++; const k = `${Math.round(n.cx(a) / 80) * 80},${Math.round(n.cz(a) / 80) * 80} > ${Math.round(n.cx(b) / 80) * 80},${Math.round(n.cz(b) / 80) * 80}`; bins[k] = (bins[k] ?? 0) + 1; }
+  console.log(id, 'far pairs in sight', ((100 * c) / (L.length * R.length)).toFixed(2) + '%', 'spawn walk', n.baseDist * 16, 'audit', n.audit([]), Object.entries(bins).sort((a, b) => b[1] - a[1]).slice(0, 14).map((e) => e.join(':')).join('  ')); }

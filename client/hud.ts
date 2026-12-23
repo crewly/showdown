@@ -18,7 +18,7 @@ const set = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textCont
 const CAUSE: Record<string, string> = { breach: 'Breach charge', overtime: 'Overtime' };
 
 export class Hud {
-  root = h('div', 'hud hide'); onWait: (s: string) => void = () => {}; onFail: (s: string) => void = () => {}; onDone: (g: Game) => void = () => {}; onBegin: () => void = () => {}; onLoad: () => void = () => {}; onPause: () => void = () => {};
+  root = h('div', 'hud hide'); onWait: (s: string) => void = () => {}; onFail: (s: string) => void = () => {}; onDone: (g: Game) => void = () => {}; onBegin: () => void = () => {}; onBuild: () => void = () => {}; onLoad: () => void = () => {}; onPause: () => void = () => {};
   private e: Record<string, HTMLElement> = {}; private nums: { el: HTMLElement; p: T.Vector3; t: number }[] = []; private arcs: { el: HTMLElement; a: number; t: number }[] = []; private hm = 0; private toastT = 0; private bannerT = 0; private vigT = 0; private cg: CanvasRenderingContext2D; private xk = ''; private xgap = 0; private items: HTMLElement[] = []; private slots: HTMLElement[] = []; private tb: Record<string, HTMLElement> = {}; private touch: HTMLElement; private knob: HTMLElement; private lastWeapon = 1;
   constructor(ui: HTMLElement, private s: Settings, private input: Input) {
     const r = this.root, E = this.e; ui.append(r); E.fog = h('div', 'fog', '', r); E.vig = h('div', 'vig', '', r); E.scope = h('div', 'scope hide', '', r);
@@ -56,6 +56,7 @@ export class Hud {
   phase(g: Game) {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
     for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
+    if (b) this.onBuild();
     if (b) this.banner(`Round ${g.round}`, 'Build your side of the arena', 1.8); if (g.phase === 'count') this.banner('Get ready', '', 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
     for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }

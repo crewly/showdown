@@ -71,7 +71,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   ricochet: {
     id: 'ricochet', name: 'Bank Shot', kind: 'Disc launcher', slot: 0, blurb: 'Discs bounce, and hit harder after each wall. Build your own angles.',
-    damage: 30, head: 1.4, leg: 1, pellets: 1, interval: 0.55, auto: false, mag: 6, reserve: 24, reload: 2, draw: 0.5, speed: 0.92,
+    damage: 36, head: 1.4, leg: 1, pellets: 1, interval: 0.55, auto: false, mag: 6, reserve: 24, reload: 2, draw: 0.5, speed: 0.92,
     spread: 0.15, moveSpread: 0.3, airSpread: 0.6, duckMul: 1, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(1.6, 0.2), recoilJitter: 0.2, recoilReturn: 7, near: 4000, far: 5000, farMul: 1, pen: 0, objMul: 1, range: 4000,
   },
@@ -85,7 +85,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 export const PRIMARIES: WeaponId[] = ['carbine', 'smg', 'shotgun', 'longrifle', 'ricochet'];
 export const SIDEARMS: WeaponId[] = ['revolver', 'pistol', 'autopistol'];
 
-export const DISC = { speed: 1150, bounces: 5, perBounce: 18, maxDamage: 85, life: 2.4, radius: 5 };
+export const DISC = { speed: 1150, bounces: 5, perBounce: 18, maxDamage: 85, life: 2.4, radius: 7 };
 
 /** Current half-angle of the shot cone, in radians. */
 export function spreadOf(w: WeaponDef, speed: number, onGround: boolean, duck: number, bloom: number, scope: number): number {
