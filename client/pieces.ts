@@ -23,15 +23,15 @@ function skinOf(s: Skin, team: number, pw: Paintwork): T.Material {
 }
 
 /** Texture coordinates from the shape itself, so the pattern keeps its size and moves with the piece. */
-function unwrap(g0: T.BufferGeometry, k = 128): T.BufferGeometry {
-  const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + 512, y = p.getY(i), z = p.getZ(i) + 512, a = Math.abs(n.getX(i)), b = Math.abs(n.getY(i)), c = Math.abs(n.getZ(i)); if (b > a && b > c) { uv[i * 2] = x / k; uv[i * 2 + 1] = z / k; } else if (a > c) { uv[i * 2] = z / k; uv[i * 2 + 1] = y / k; } else { uv[i * 2] = x / k; uv[i * 2 + 1] = y / k; } }
+function unwrap(g0: T.BufferGeometry, wood: boolean): T.BufferGeometry {
+  const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2), k = wood ? 50 : 128, off = wood ? 25 : 512; // timber is drawn to fill one face of a crate
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + off, y = p.getY(i), z = p.getZ(i) + off, a = Math.abs(n.getX(i)), b = Math.abs(n.getY(i)), c = Math.abs(n.getZ(i)); if (b > a && b > c) { uv[i * 2] = x / k; uv[i * 2 + 1] = z / k; } else if (a > c) { uv[i * 2] = z / k; uv[i * 2 + 1] = y / k; } else { uv[i * 2] = x / k; uv[i * 2 + 1] = y / k; } }
   g.setAttribute('uv', new T.BufferAttribute(uv, 2)); for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a); return g;
 }
 
 class Kit {
   private by = new Map<Skin, T.BufferGeometry[]>();
-  add(s: Skin, g: T.BufferGeometry, x = 0, y = 0, z = 0) { g.translate(x, y, z); const l = this.by.get(s) ?? []; l.push(unwrap(g)); this.by.set(s, l); return this; }
+  add(s: Skin, g: T.BufferGeometry, x = 0, y = 0, z = 0) { g.translate(x, y, z); const l = this.by.get(s) ?? []; l.push(unwrap(g, s === 'wood')); this.by.set(s, l); return this; }
   /** A box from its floor-centre, with an edge that catches light. */
   box(s: Skin, w: number, h: number, d: number, x = 0, y = 0, z = 0, b = 0) {
     if (!b) return this.add(s, new T.BoxGeometry(w, h, d), x, y + h / 2, z);

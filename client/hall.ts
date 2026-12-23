@@ -69,9 +69,8 @@ export class Paintwork {
     if (b.mat === 'wood') return this.worn('planks');
     if (b.mat === 'metal') return this.worn(kind ? 'steelBare' : this.th.metal);
     if (b.mat === 'concrete') return this.worn('concrete', kind ? 0xffffff : 0xe2e0da);
-    return kind === 'sandbag' ? this.worn('sandbag') : this.worn(kind ? 'paintwall' : this.th.wall);
+    return this.worn(this.th.wall);
   }
-  scale(b: Brush, kind?: ObjKind) { return kind === 'sandbag' ? 56 : SCALE[b.mat]; }
   private keep(k: string, f: () => T.MeshStandardMaterial) { let m = this.made.get(k); if (!m) this.made.set(k, (m = f())); return m; }
   worn(id: SurfaceId, color = 0xffffff, glow = 0): T.MeshStandardMaterial {
     return this.keep(`${id}${color}`, () => {
