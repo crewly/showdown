@@ -2,7 +2,8 @@
 // during a first match. The lessons themselves are in shared/lessons.ts.
 import * as T from 'three';
 import { CHARACTERS, CHAR_IDS, type CharId } from '../shared/characters.ts';
-import { RULES } from '../shared/config.ts';
+import { applyMove } from '../shared/attachments.ts';
+import { FEELS, RULES } from '../shared/config.ts';
 import { Drill, harass, pace, WEST, type Lesson } from '../shared/drill.ts';
 import { GADGETS, type GadgetId } from '../shared/gadgets.ts';
 import { FIRST, GROUPS, LESSONS, RANGE } from '../shared/lessons.ts';
@@ -20,6 +21,7 @@ import { keyName, type Settings } from './settings.ts';
 class DrillLink implements Link {
   local = true; onmsg: (m: ServerMsg) => void = () => {}; onstate: (s: string) => void = () => {}; drill: Drill;
   constructor(l: Lesson, o: { name: string; char: CharId; load: Loadout }) {
+    applyMove(FEELS.grounded); // the lessons teach the real movement, whatever bot matches are set to
     this.drill = new Drill(l, { ...o, send: (m) => this.onmsg(JSON.parse(JSON.stringify(m))) });
     queueMicrotask(() => { this.drill.sendFull(this.drill.me); this.drill.begin(); });
   }
@@ -44,6 +46,7 @@ const TIPS: Tip[] = [
   { say: 'Time to build again. Mend what was broken, or try another spot.', when: (g) => g.phase === 'build' && g.round > 1 && !g.ot, done: (g) => g.phase !== 'build', time: 99 },
   { say: 'One round decides it. Everything built is gone, so place new cover.', when: (g) => g.phase === 'build' && g.ot, done: (g) => g.phase !== 'build', time: 99 },
   { say: 'Find your rival. Sprinting is fast but loud, so walk when you get close.', when: live, done: () => false, time: 6 },
+  { say: 'Aim before you shoot. Hold {alt}, and stand still for the first bullet.', touch: 'Aim before you shoot. Tap {alt}, and stand still for the first bullet.', when: (g) => live(g) && !!weaponOf(g.me).zoom && g.me.scope < 0.3 && g.me.ammo[g.me.slot] < weaponOf(g.me).mag, done: (g) => g.me.scope > 0.6, time: 6 },
   { say: 'You were hit. The red arc points at whoever did it.', when: (g) => live(g) && g.me.hp < 100, done: () => false, time: 5 },
   { say: 'Running low. Reload with {reload} behind cover, or switch with {w2}.', when: (g) => live(g) && weaponOf(g.me).mag > 3 && g.me.ammo[g.me.slot] <= weaponOf(g.me).mag * 0.3, done: (g) => g.me.reloadT > 0, time: 6 },
   { say: `The centre is open. Stand in it alone for ${RULES.zoneHold} seconds to win.`, when: (g) => live(g) && !!g.snap?.zo, done: () => false, time: 8 },
@@ -133,7 +136,7 @@ export class School {
   /** Names the control for a word in braces, on the device in use. */
   private control(k: string): string {
     const { s, input } = this.d, p = this.d.game()?.me, b = s.binds as Record<string, string>, gad = (i: number) => (p ? GADGETS[p.gad[i]].name : 'Gadget');
-    if (input.touch) { const t: Record<string, string> = { move: 'your left thumb', fwd: 'left thumb up', left: 'left thumb left', right: 'left thumb right', sprint: 'left thumb all the way', walk: 'left thumb halfway', fire: 'Fire', alt: 'Scope', jump: 'Jump', crouch: 'Crouch', reload: 'Reload', w1: 'Swap', w2: 'Swap', ready: 'Ready', turn: 'Rotate', place: 'Place', remove: 'Remove', items: 'a piece', g1: gad(0), g2: gad(1), ability: p ? CHARACTERS[p.char].ability.name : 'Ability', ult: p ? CHARACTERS[p.char].ultimate.name : 'Ultimate' }; return t[k] ?? k; }
+    if (input.touch) { const t: Record<string, string> = { move: 'your left thumb', fwd: 'left thumb up', left: 'left thumb left', right: 'left thumb right', sprint: 'left thumb all the way', walk: 'left thumb halfway', fire: 'Fire', alt: 'Aim', leanL: 'Lean left', leanR: 'Lean right', jump: 'Jump', crouch: 'Crouch', reload: 'Reload', w1: 'Swap', w2: 'Swap', ready: 'Ready', turn: 'Rotate', place: 'Place', remove: 'Remove', items: 'a piece', g1: gad(0), g2: gad(1), ability: p ? CHARACTERS[p.char].ability.name : 'Ability', ult: p ? CHARACTERS[p.char].ultimate.name : 'Ultimate' }; return t[k] ?? k; }
     if (k === 'move') return [b.fwd, b.left, b.back, b.right].map(keyName).join(' '); return ({ fire: 'Left click', alt: 'Right click', place: 'Left click', remove: 'Right click', items: 'the number keys' } as Record<string, string>)[k] ?? (b[k] ? keyName(b[k]) : k);
   }
   private write(e: HTMLElement, text: string) { for (const [i, t] of text.split(/\{(\w+)\}/).entries()) if (i % 2) h('kbd', '', this.control(t), e); else e.append(t); }
@@ -160,7 +163,7 @@ export class School {
   private coach(g: Game, dt: number) {
     if (!g.me || !g.ready) return; this.tipT += dt; if (this.tip && (this.tip.done(g) || this.tipT > (this.tip.time ?? 6) || (this.tip.time !== 99 && !live(g)))) this.tip = null;
     if (!this.tip && !this.d.hud.busy) { const n = this.tips.find((t) => t.when(g)); if (n) { this.tip = n; this.tipT = 0; this.tips = this.tips.filter((t) => t !== n); } }
-    if (this.tip) this.show(this.tip.say, {}); else if (this.key) { this.key = ''; this.panel.classList.add('hide'); this.pulse([]); }
+    if (this.tip) this.show((this.d.input.touch && this.tip.touch) || this.tip.say, {}); else if (this.key) { this.key = ''; this.panel.classList.add('hide'); this.pulse([]); }
   }
   /** A gold beam in the world, and a label at the edge of the screen when it is out of view. */
   private marker(g: Game, D: Drill, dt: number) {

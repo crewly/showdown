@@ -8,7 +8,7 @@ import { RULES } from './config.ts';
 import { EAST, harass, watch, WEST, type Drill, type Lesson, type Spot, type Step } from './drill.ts';
 import { GADGETS, GADGET_IDS, type GadgetId } from './gadgets.ts';
 import { OBJECTS } from './objects.ts';
-import { B, weaponOf } from './player.ts';
+import { B, currentSpread, weaponOf } from './player.ts';
 import { PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
 import { YARD } from './yard.ts';
 
@@ -16,6 +16,8 @@ const Y = YARD, R = Y.range;
 /** Walk to a spot. */
 export const goTo = (say: string, m: Spot, extra: Partial<Step> = {}): Step => ({ say, start: (d) => { d.mark = m; }, done: (d) => d.near(m), ...extra });
 const dead = (d: Drill) => d.killed;
+const aimed = (d: Drill) => { if (d.killed && d.p.scope < 0.6) d.retry('Good hit. Now do it while aiming.'); };
+const aimedKill = (d: Drill) => d.killed && d.p.scope >= 0.6;
 
 const basics: Lesson = {
   id: 'basics', name: 'First steps', line: 'Move, jump, shoot and use a gadget.', map: Y.id, from: { x: Y.course.start, z: Y.course.z, yaw: EAST + 0.95 },
@@ -23,9 +25,9 @@ const basics: Lesson = {
     { say: 'Move the mouse to look around. Face the gold marker.', touch: 'Drag on the right side of the screen to look around. Face the gold marker.', start: (d) => { d.mark = { x: -620, z: Y.course.z }; }, done: (d) => d.off({ x: -620, y: 50, z: Y.course.z }) < 0.16 },
     goTo('Walk to it with {move}.', { x: -620, z: Y.course.z }),
     { say: 'Hold {sprint} while you run forward to sprint.', touch: 'Push your left thumb all the way up to sprint.', why: 'You cannot shoot while sprinting, and your steps carry further.', start: (d) => { d.mark = { x: -300, z: Y.course.z }; }, tick: (d) => { if (d.p.sprint && d.speed > 200) d.add('ran'); }, done: (d) => Math.min(d.get('ran') / 32, d.near(d.mark!, 60) ? 1 : 0.9) },
-    goTo('Jump the wall with {jump}.', { x: -90, z: Y.course.z }),
+    goTo('Climb over the wall with {jump}.', { x: -90, z: Y.course.z }, { why: 'It works on anything up to about waist height.' }),
     goTo('Hold {crouch} and move under the beam.', { x: 180, z: Y.course.z }, { why: 'Crouching is slow, but nobody hears your steps.' }),
-    { say: 'Put the crosshair on the target and press {fire}.', start: (d) => d.rivalAt({ x: 560, z: Y.course.z, yaw: WEST }), done: dead },
+    { say: 'Hold {alt} to aim at the target, then press {fire}.', touch: 'Tap {alt} to aim at the target, then press {fire}.', why: 'From the hip most guns shoot wide.', start: (d) => d.rivalAt({ x: 560, z: Y.course.z, yaw: WEST }), tick: aimed, done: aimedKill },
     { say: 'Now aim for the head. It does far more damage.', done: (d) => d.ev('hit').some((e) => e.head) },
     { say: 'Reload with {reload}.', why: 'Do it behind cover, never in the open.', start: (d) => { d.p.ammo[0] = Math.min(d.p.ammo[0], Math.ceil(weaponOf(d.p).mag / 3)); }, done: (d) => { const w = d.p.weapons[0], n = d.p.ammo[0] / WEAPONS[w].mag; return n >= 1; } },
     { say: 'Switch to your sidearm with {w2}.', why: 'In a fight this is quicker than reloading.', done: (d) => d.p.slot === 1 && d.p.drawT <= 0 },
@@ -39,7 +41,7 @@ const slide: Lesson = {
   id: 'slide', name: 'Slide', line: 'Go low without slowing down.', map: Y.id, from: slideFrom, load: { primary: 'smg' },
   steps: [
     { say: 'Sprint at the beam, then press {crouch} to slide under it.', start: (d) => { d.mark = { x: Y.slide.beams[0] + 90, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.slid = d.tick; if (d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') > 30) { d.back2(slideFrom); d.retry('That was a crouch. Reach full speed first, then press it late.'); } }, done: (d) => d.p.x > Y.slide.beams[0] + 30 && d.tick - d.get('slid') <= 30 },
-    { say: 'Slide again, then {jump} before it ends to carry on at full speed.', start: (d) => { d.mark = { x: Y.slide.beams[1] - 100, z: Y.slide.z }; }, tick: (d) => { if (d.p.slideT > 0) d.mem.at = d.tick; }, done: (d) => !d.p.ground && d.p.vy > 100 && d.get('at') > 0 && d.tick - d.get('at') < 3 },
+    { say: 'Slide again, and shoot the target as soon as you are through.', why: 'You cannot aim during a slide, so use it to reach cover or to surprise someone close.', start: (d) => { d.back2(slideFrom); d.mark = { x: Y.slide.beams[0] + 90, z: Y.slide.z }; d.rivalAt({ x: Y.slide.beams[0] + 300, z: Y.slide.z, yaw: WEST }); }, tick: (d) => { if (d.p.slideT > 0) d.mem.at = d.tick; if (d.killed && !(d.get('at') && d.tick - d.get('at') < 130)) { d.back2(slideFrom); d.retry('Slide first, then shoot within two seconds.'); } }, done: (d) => d.killed && d.get('at') > 0 && d.tick - d.get('at') < 130 },
   ],
 };
 const sneakFrom = { x: -420, z: Y.hop.z, yaw: EAST }, guard = { x: 130, z: Y.hop.z, yaw: EAST };
@@ -68,6 +70,24 @@ const A = { x: R.start, z: R.z, yaw: EAST };
 const spray = (d: Drill, n: number, need: number) => { // counts hits in the first n shots of each spray
   const s = d.shots(); if (s && d.tick - d.get('last') > 26) { d.mem.shots = 0; d.mem.in = 0; } if (s) { d.mem.last = d.tick; d.add('shots', s); if (d.get('shots') <= n && d.ev('hit').length) d.add('in'); }
   if (d.get('shots') > 0 && d.tick - d.get('last') === 26 && d.get('in') < need) d.note = d.get('shots') < n ? `Hold it for ${n} shots.` : `${d.get('in')} of ${n} landed.`;
+};
+const hipMeter = (d: Drill) => ({ label: d.p.scope < 0.6 ? 'From the hip' : d.steady ? 'Accurate' : 'Stand still', value: 1 - Math.min(1, currentSpread(d.p) / 0.05), good: d.p.scope >= 0.6 && d.steady });
+const aim: Lesson = {
+  id: 'aim', name: 'Aim, then shoot', line: 'Get your gun up and make the first bullet count.', map: Y.id, from: A, load: { primary: 'carbine' },
+  steps: [
+    { say: 'Shoot six times without aiming. See how wide the bullets go.', start: (d) => d.rivalAt({ x: 60, z: R.z, yaw: WEST }), tick: (d) => { d.foe1.ps.hp = 999; if (d.p.scope < 0.3) d.add('n', d.shots()); }, done: (d) => d.get('n') / 6, meter: hipMeter },
+    { say: 'Now stand still, hold {alt} to aim, and land four hits.', touch: 'Now stand still, tap {alt} to aim, and land four hits.', why: 'Aim first, stand still second. Crouching helps a little too.', tick: (d) => { d.foe1.ps.hp = 999; if (d.p.scope >= 0.6 && d.steady) d.add('n', d.ev('hit').length); }, done: (d) => d.get('n') / 4, meter: hipMeter },
+    { say: 'Sprint to the marker, then take down the target.', why: 'After a sprint the gun needs a moment to come up. Slow down before the corner, not after it.', start: (d) => { d.back2(A); d.mark = { x: R.start + 260, z: R.z }; d.rivalAt({ x: 160, z: R.z + 60, yaw: WEST }); }, tick: (d) => { if (d.p.sprintT > 0.5) d.mem.ran = d.tick; if (d.killed && !(d.get('ran') && d.tick - d.get('ran') < 200)) { d.back2(A); d.retry('Sprint first, then shoot soon after you stop.'); } }, done: (d) => d.killed && d.get('ran') > 0 && d.tick - d.get('ran') < 200 },
+  ],
+};
+const corner = { x: Y.screen.x - 34, z: Y.screen.z1 - 9 };
+const lean: Lesson = {
+  id: 'lean', name: 'Lean around a corner', line: 'See and shoot while most of you stays hidden.', map: Y.id, from: { x: corner.x - 130, z: corner.z - 60, yaw: EAST }, load: { primary: 'carbine' },
+  steps: [
+    goTo('Walk up to the edge of the wall, on the marker.', corner),
+    { say: 'Face past the wall and hold {leanR} to lean out.', touch: 'Face past the wall and tap {leanR} to lean out.', why: 'You see around the corner, and only your head and gun show.', start: (d) => { d.back2({ ...corner, yaw: EAST }); d.rivalAt({ x: 560, z: Y.screen.z1 + 60, yaw: WEST }); }, done: (d) => (d.p.lean > 0.9 ? d.add('n') : d.get('n')) / 30 },
+    { say: 'Shoot the rival while you lean. Aim with {alt}.', why: 'There is a key for the other side too. Pick the one that keeps the wall in front of you.', tick: (d) => { if (d.killed && d.p.lean < 0.6) d.retry('Good hit. Now do it while leaning.'); }, done: (d) => d.killed && d.p.lean >= 0.6 },
+  ],
 };
 const recoil: Lesson = {
   id: 'recoil', name: 'Control the spray', line: 'Keep automatic fire on the target.', map: Y.id, from: A, load: { primary: 'carbine' },
@@ -108,7 +128,7 @@ const WEAPON_EXTRA: Partial<Record<WeaponId, (w: WeaponDef) => Step[]>> = {
 };
 function gun(id: WeaponId): Lesson {
   const w = WEAPONS[id], slot = w.slot, at = w.range < 200 ? [] : w.near < 300 ? [130, 200, 260] : w.near < 600 ? [200, 330, 450] : [350, 600, 850], steps: Step[] = [];
-  if (w.zoom) steps.push({ say: 'Hold {alt} to look through the scope.', touch: 'Tap {alt} to look through the scope.', why: 'Without it this gun hits nothing past arm’s length.', done: (d) => d.p.scope >= 1 });
+  if (w.sight === 'tube') steps.push({ say: 'Hold {alt} to look through the scope.', touch: 'Tap {alt} to look through the scope.', why: 'Without it this gun hits nothing past arm’s length.', done: (d) => d.p.scope >= 1 });
   if (!at.length) steps.push({ say: 'Get close and strike with {fire}. From behind it does double damage.', start: (d) => { d.back2(A); d.rivalAt({ x: R.start + 260, z: R.z, yaw: EAST }); }, done: dead });
   at.forEach((q, i) => steps.push({ say: ['Take down the target.', 'Further away now.', 'And once more, at the far end of its range.'][i], why: i === 0 ? w.blurb : undefined, start: (d) => { d.back2(A); d.rivalAt({ x: R.start + q, z: R.z + (i - 1) * 40, yaw: WEST }); }, done: dead }));
   steps.push(...(WEAPON_EXTRA[id]?.(w) ?? []));
@@ -134,7 +154,7 @@ export interface Group { id: string; name: string; text: string; lessons: (Lesso
 export const GROUPS: Group[] = [
   { id: 'start', name: 'Start here', text: 'Three minutes, then your first match. Everything else can wait.', lessons: [basics, FIRST] },
   { id: 'move', name: 'Movement', text: 'What separates good players from new ones.', lessons: [slide, quiet] },
-  { id: 'fight', name: 'Fighting', text: 'Building, bullets and the capture zone.', lessons: [build, zone, recoil, cover, parts] },
+  { id: 'fight', name: 'Fighting', text: 'Building, bullets and the capture zone.', lessons: [build, aim, lean, zone, recoil, cover, parts] },
   { id: 'char', name: 'Characters', text: 'Each has a passive that is always on, an ability and an ultimate.', lessons: CHAR_IDS.map(character) },
   { id: 'gad', name: 'Gadgets', text: 'You carry two. Learn to use each one and to beat it.', lessons: GADGET_IDS.map(gadget) },
   { id: 'gun', name: 'Weapons', text: 'One primary, one sidearm and the blade.', lessons: [...PRIMARIES, ...SIDEARMS, 'blade' as WeaponId].map(gun) },
