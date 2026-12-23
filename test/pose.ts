@@ -9,7 +9,7 @@ import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
 const stand: BodyState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, duck: 0, ground: true, slide: false, dead: 0, fallX: 1, fallZ: 0 };
 const POSES: Record<string, Partial<BodyState>> = {
   stand: {}, run: { vz: -300 }, back: { vz: 250 }, strafe: { vx: 250 }, crouch: { duck: 1 }, halfCrouch: { duck: 0.5 }, crouchWalk: { duck: 1, vz: -100 }, slide: { duck: 1, slide: true, vz: -365 },
-  jump: { ground: false, vz: -300 }, crouchJump: { ground: false, duck: 1, vz: -300 }, lookUp: { pitch: 1.2 }, lookDown: { pitch: -1.2 }, crouchLookDown: { duck: 1, pitch: -1.2 }, turned: { yaw: 2.4 },
+  jump: { ground: false, vz: -300 }, crouchJump: { ground: false, duck: 1, vz: -300 }, lookUp: { pitch: 1.2 }, lookDown: { pitch: -1.2 }, crouchLookDown: { duck: 1, pitch: -1.2 }, turned: { yaw: 2.4 }, sprint: { vz: -300, sprintT: 1 }, climb: { duck: 1, ground: false, vault: true, sprintT: 1 }, aim: { scope: 1 },
   leanLeft: { lean: -1 }, leanRight: { lean: 1 }, halfLean: { lean: 0.5 }, crouchLeanLeft: { duck: 1, lean: -1 }, crouchLeanRight: { duck: 1, lean: 1 }, leanWalk: { lean: 1, vx: 120, vz: -80 }, leanTurned: { lean: 1, yaw: 2.4 }, leanLookDown: { lean: -1, pitch: -1.2 },
 };
 const V = new T.Vector3(), up = { x: 0, y: 0, z: 0, duck: 0 };

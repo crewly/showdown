@@ -176,7 +176,7 @@ export class Game {
     this.stage.update(dt, this.phase === 'build', this.snap?.zo ?? false, this.snap?.zp ?? [0, 0], ents, c, !!((this.snap?.pr ?? 0) & 1)); this.fx.update(dt, new T.Vector3());
     const cd = Math.ceil(this.left); if ((this.phase === 'count' || (this.phase === 'build' && cd <= 5)) && cd !== this.lastLeft && cd > 0) this.snd.play('tick'); this.lastLeft = cd;
     this.r.autoClear = false; this.r.clear(); this.r.render(this.stage.scene, c);
-    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held() }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
+    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held(), low: MOVE.sprintIn ? p.sprintT : undefined, vault: p.vaultT > 0, drift: clamp((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 250, -1, 1) }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
     this.hud.frame(this, dt, op, h);
   }
   /** What a player wears on their weapons, on every copy of them, so a decoy never gives itself away. */
