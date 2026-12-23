@@ -12,15 +12,15 @@ const css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const GUNS: WeaponId[] = [...PRIMARIES, ...SIDEARMS, 'blade'];
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export interface LockerDeps { ui: HTMLElement; inv: Inventory; snd: Sound; shooter: WeaponId; onChange: (c: Collection) => void; onClose: () => void }
+export interface LockerDeps { ui: HTMLElement; inv: Inventory; snd: Sound; shooter: WeaponId; onChange: (c: Collection) => void; onClose: () => void; /** Hands over what the back button does while this screen is open. */ onBack: (f: () => void) => void }
 
 /** Opens the full-screen collection. openNow: go straight to opening a crate. */
 export async function openLocker(d: LockerDeps, openNow = false) {
-  const { inv, snd } = d; let c = await inv.load(), weapon: WeaponId = GUNS.find((w) => c.worn[w]) ?? d.shooter, skin: SkinId | null = c.worn[weapon] ?? null, busy = false, back = () => {};
+  const { inv, snd } = d; let c = await inv.load(), weapon: WeaponId = GUNS.find((w) => c.worn[w]) ?? d.shooter, skin: SkinId | null = c.worn[weapon] ?? null, busy = false;
   const root = h('div', 'lk', '', d.ui), canvas = h('canvas', 'lk-stage', '', root) as HTMLCanvasElement; let show: Showcase;
   try { show = new Showcase(canvas, snd, d.shooter); } catch { root.remove(); d.onClose(); return; }
   (window as any).__lk = { show, get c() { return c; } };
-  const tag = h('div', 'lk-tag', '', root), hint = h('div', 'lk-hint hide', '', root), skip = h('button', 'lk-skip hide', 'Skip', root), panel = h('div', 'lk-panel', '', root), live = h('div', 'lk-live', '', root); live.setAttribute('aria-live', 'polite');
+  const tag = h('div', 'lk-tag', '', root), hint = h('div', 'lk-hint hide', '', root), skip = h('button', 'lk-skip hide', 'Skip', root), exit = h('button', 'go alt lk-exit hide', 'Main menu', root), panel = h('div', 'lk-panel', '', root), live = h('div', 'lk-live', '', root); live.setAttribute('aria-live', 'polite');
   const pics = new Map<string, HTMLImageElement>(); let pump = 0;
   const share = () => { show.panel = busy ? 0 : panel.offsetWidth / root.clientWidth; };
   const changed = (n: Collection) => { c = n; d.onChange(c); };
@@ -37,8 +37,12 @@ export async function openLocker(d: LockerDeps, openNow = false) {
     if (def) { const r = h('span', 'lk-rar', RARITY[def.rarity].name, tag); r.style.setProperty('--r', css(RARITY[def.rarity].color)); } h('h2', '', def ? def.name : `Standard ${w.name}`, tag); h('p', '', def ? `${w.name}, ${w.kind}. ${def.blurb}` : `${w.kind}. The look it left the workshop with.`, tag);
     if (fresh?.refund) h('p', 'lk-note', `You already have every ${RARITY[def!.rarity].name.toLowerCase()} skin, so this one adds ${fresh.refund} points to your next crate${fresh.crate ? ', which filled it' : ''}.`, tag);
     const row = h('div', 'lk-row', '', tag); if (has) { const b = h('button', 'go', on ? 'Equipped' : 'Equip', row) as HTMLButtonElement; b.disabled = on; b.id = 'lk-equip'; b.onclick = wear; } else h('p', 'lk-note', 'Not found yet. It can come out of any crate.', row);
-    return row;
+    // After a crate the panel is away, so the ways on belong to this row every time it is drawn
+    if (root.classList.contains('out')) { const n = crates(c); if (n) h('button', 'go alt', `Open another (${n})`, row).onclick = () => { busy = false; void openOne(); }; h('button', 'go alt', 'Collection', row).onclick = back; }
   }
+  const reveal = (on: boolean) => { root.classList.toggle('out', on); exit.classList.toggle('hide', !on); };
+  /** From a fresh skin to the whole collection. */
+  function back() { busy = false; root.classList.remove('opening'); reveal(false); share(); drawTag(); drawPanel(); }
   const tiles: [HTMLElement, WeaponId, SkinId | null][] = []; function mark() { for (const [e, w, s] of tiles) { const on = w === weapon && s === skin; e.classList.toggle('on', on); e.setAttribute('aria-pressed', String(on)); } }
   function drawPanel() {
     const y = panel.scrollTop; panel.replaceChildren(); tiles.length = 0; const n = crates(c), have = Object.keys(c.owned).length;
@@ -58,14 +62,14 @@ export async function openLocker(d: LockerDeps, openNow = false) {
   }
 
   async function openOne() {
-    if (busy) return; snd.start(); busy = true; root.classList.add('opening'); tag.classList.add('hide'); const p = await inv.open(); if (!p) { busy = false; root.classList.remove('opening'); tag.classList.remove('hide'); return; }
+    if (busy) return; snd.start(); busy = true; reveal(false); root.classList.add('opening'); tag.classList.add('hide'); const p = await inv.open(); if (!p) { busy = false; root.classList.remove('opening'); tag.classList.remove('hide'); return; }
     changed(await inv.load()); share(); skip.classList.remove('hide'); hint.classList.remove('hide'); show.onHits = (n) => { hint.textContent = n === 4 ? 'Shoot it open' : n === 1 ? 'One more' : n ? `${n} more` : ''; };
-    await show.play(p); hint.classList.add('hide'); skip.classList.add('hide'); weapon = SKINS[p.skin].weapon; skin = p.skin; const row = drawTag(p); if (!p.fresh) setTimeout(() => snd.cue(CRATE_SOUNDS.refund), 900);
-    const n = crates(c); back = () => { busy = false; root.classList.remove('opening', 'out'); share(); drawTag(); drawPanel(); }; if (n) { const b = h('button', 'go alt', `Open another (${n})`, row); b.onclick = () => { busy = false; root.classList.remove('out'); void openOne(); }; } h('button', 'go alt', 'Collection', row).onclick = back;
-    live.textContent = `${RARITY[p.rarity].name}: ${SKINS[p.skin].name}, for the ${WEAPONS[weapon].name}.`; root.classList.add('out'); tag.classList.remove('hide', 'pop'); void tag.offsetWidth; tag.classList.add('pop'); if (p.skin in c.owned) changed(await inv.seen([p.skin]));
+    await show.play(p); hint.classList.add('hide'); skip.classList.add('hide'); weapon = SKINS[p.skin].weapon; skin = p.skin; reveal(true); drawTag(p); if (!p.fresh) setTimeout(() => snd.cue(CRATE_SOUNDS.refund), 900);
+    live.textContent = `${RARITY[p.rarity].name}: ${SKINS[p.skin].name}, for the ${WEAPONS[weapon].name}.`; tag.classList.remove('hide', 'pop'); void tag.offsetWidth; tag.classList.add('pop'); if (p.skin in c.owned) changed(await inv.seen([p.skin]));
   }
-  skip.onclick = () => show.skip();
-  const key = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.code === 'Escape') { e.stopImmediatePropagation(); if (!busy) close(); else if (root.classList.contains('out')) back(); else show.skip(); } else if (e.code === 'Space' && busy && !root.classList.contains('out')) { e.preventDefault(); e.stopImmediatePropagation(); show.shoot(); } };
+  skip.onclick = () => show.skip(); exit.onclick = close;
+  const out = () => { if (!busy) close(); else if (root.classList.contains('out')) back(); else show.skip(); }; d.onBack(out);
+  const key = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.code === 'Escape') { e.stopImmediatePropagation(); out(); } else if (e.code === 'Space' && busy && !root.classList.contains('out')) { e.preventDefault(); e.stopImmediatePropagation(); show.shoot(); } };
   const size = () => share(); addEventListener('keydown', key, true); addEventListener('resize', size);
   function close() { removeEventListener('keydown', key, true); removeEventListener('resize', size); clearTimeout(pump); show.dispose(); root.remove(); d.onClose(); }
   drawPanel(); share(); look(weapon, skin); if (openNow && crates(c)) void openOne();
