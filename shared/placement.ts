@@ -59,7 +59,7 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
   for (const k of c.keepClear) if (Math.abs(k.y - y) < 80 && rectsOverlap(x, z, hw, hd, ang, k.x, k.z, k.r, k.r, 0)) return no('Too close to a gadget', y);
 
   const obj: Placed = { id: 0, kind: a.kind, owner: c.owner, x, y, z, rot, hp: def.hp, max: def.hp, glass: false, until: 0, phase: 0 };
-  const why = c.nav.audit(brushesFor(obj), c.players);
+  const why = c.map.open ? null : c.nav.audit(brushesFor(obj), c.players);
   if (why) return no(why, y);
   return { ok: true, obj };
 }

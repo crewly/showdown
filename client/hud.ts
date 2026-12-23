@@ -61,6 +61,8 @@ export class Hud {
     for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['leanL', 'leanR']) this.tb[id].classList.toggle('hide', b || !MOVE.lean); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }
   private when(g: Game) { const n = g.buildIn(); return n === null ? 'Overtime' : `Next build: round ${g.round + n + 1}`; }
+  /** A round banner is on screen, so tips wait. */
+  get busy() { return this.bannerT > 0; }
   banner(t: string, sub: string, time: number) { this.e.banner.classList.remove('hide', 'fade'); void this.e.banner.offsetWidth; this.e.banner.classList.add('fade'); set(this.e.bt, t); set(this.e.bx, sub); this.e.bx.classList.toggle('hide', !sub); this.bannerT = time; }
   roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.you ? 'Round won' : 'Round lost', why, 4); }
   toast(t: string) { set(this.e.toast, t); this.e.toast.style.opacity = '1'; this.toastT = 1.6; }

@@ -7,11 +7,12 @@ export interface MapDef {
   protect: Rect[]; // nothing may ever be placed here: spawns, doors, ramp ends, the zone
   critical: { x: number; y: number; z: number }[]; // must always stay reachable
   zone: { x: number; y: number; z: number };
+  open?: boolean; // practice only: placed things may close a route
   look: { sun: number; sky: number; haze: number; floor: number; wall: number; accent: number; prop: number };
 }
 
 /** Maps are drawn for the left half only and copied by a half turn, so both sides are identical. */
-class Draft {
+export class Draft {
   brushes: Brush[] = []; protect: Rect[] = []; critical: { x: number; y: number; z: number }[] = [];
   both = true;
   box(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, mat: Mat = 'plaster', color?: number) {
