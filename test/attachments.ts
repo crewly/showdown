@@ -26,6 +26,7 @@ for (const w of [...all('smg'), ...all('autopistol'), ...all('shotgun')]) assert
 for (const w of all('longrifle')) assert.ok(w.spread >= 4 && w.interval >= 1.1, 'the Longbow stays helpless from the hip');
 for (const w of all('carbine')) assert.ok(w.moveSpread >= 4, 'the Lancer must stop to shoot');
 for (const w of all('carbine')) if (w.quiet) assert.ok(w.damage * w.head < 100, 'a silent Lancer must not kill with one headshot');
+for (const w of all('smg')) if (w.quiet) assert.equal(Math.ceil(100 / w.damage), 5, 'a silent Ratchet must still kill in five body hits up close');
 
 // Nothing a client sends gets past the check
 const L = (fit: unknown) => validLoadout({ ...DEFAULT_LOADOUT, fit });
