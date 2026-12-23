@@ -1,14 +1,14 @@
 // Bots produce the same button presses a person would. They see through a field of view with a reaction
 // delay, hear what a player could hear, and have to walk, aim and manage recoil like anyone else.
 import { CHARACTERS } from './characters.ts';
-import { DT, HULL, RULES, TICK } from './config.ts';
+import { DT, HULL, MOVE, RULES, TICK } from './config.ts';
 import type { GadgetId } from './gadgets.ts';
 import type { Brain, Match, Seat } from './match.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
 import { DRUM, OBJECTS, type ObjKind } from './objects.ts';
 import { checkPlacement } from './placement.ts';
-import { B, currentSpread, eyeOf, weaponOf, type Cmd, type PState } from './player.ts';
+import { B, currentSpread, eyeOf, eyePos, weaponOf, type Cmd, type PState } from './player.ts';
 import type { Loadout } from './protocol.ts';
 import { DISC, type WeaponId } from './weapons.ts';
 import { FITS, STOCK, type Fit } from './attachments.ts';
@@ -168,10 +168,10 @@ export class Bot implements Brain {
 
   // ---------- senses ----------
   private sense(m: Match, me: Seat, foe: Seat) {
-    const p = me.ps, f = foe.ps, eye = { x: p.x, y: eyeOf(p), z: p.z };
+    const p = me.ps, f = foe.ps, eye = eyePos(p);
     let vis = false;
     if (f.alive) {
-      const head = { x: f.x, y: eyeOf(f), z: f.z }, body = { x: f.x, y: f.y + 34 - 10 * f.duck, z: f.z };
+      const head = eyePos(f), body = { x: f.x, y: f.y + 34 - 10 * f.duck, z: f.z };
       const d = dist3(eye, head), off = Math.abs(wrap(yawTo(f.x - p.x, f.z - p.z) - this.yaw));
       if (off < 55 * DEG || (d < 130 && off < 95 * DEG)) {
         const whole = m.world.sees(eye, body);
@@ -297,7 +297,7 @@ export class Bot implements Brain {
     const p = me.ps, sk = this.skill, w = weaponOf(p), st = STYLE[w.id];
     this.sense(m, me, foe);
     this.moodT -= DT; this.gadT -= DT; this.jumpT -= DT; this.slideT -= DT; this.rest -= DT;
-    const eye = { x: p.x, y: eyeOf(p), z: p.z }, k = this.known, fresh = k ? this.now - k.t : 99, dist = k ? dist3(k, p) : 9999;
+    const eye = eyePos(p), k = this.known, fresh = k ? this.now - k.t : 99, dist = k ? dist3(k, p) : 9999;
     const inZone = m.inZone(p), low = p.hp < 42, empty = w.mag > 0 && p.ammo[p.slot] === 0;
     let b = 0;
 
@@ -347,14 +347,18 @@ export class Bot implements Brain {
       const spreadR = Math.tan(currentSpread(p)) * dist, size = headish ? 9 : 13;
       shoot = onTarget < size * (w.pellets > 1 ? 2.2 : 1.5) && (w.pellets > 1 ? dist < 420 : spreadR < size * (w.auto ? 3 : 1.8) || dist < 140);
       if (w.id === 'blade') shoot = dist < 78;
-      if (w.zoom && w.id !== 'longrifle') { if (dist > (st.still ? 380 : 520)) b |= B.ALT; }
+      if (w.aimMove !== undefined) {
+        // Up close there is no time to raise the sights. Worse players raise them too late or not at all
+        const near = w.id === 'shotgun' ? 230 : w.id === 'longrifle' ? 90 : w.id === 'carbine' || w.id === 'revolver' ? 90 : 150;
+        if (dist > near * (1.5 - 0.5 * sk.sense)) { b |= B.ALT; shoot = shoot && p.scope > (w.id === 'longrifle' ? 0.99 : 0.8); }
+      } else if (w.zoom && w.id !== 'longrifle') { if (dist > (st.still ? 380 : 520)) b |= B.ALT; }
       else if (w.zoom) { if (dist > 200) b |= B.ALT; shoot = shoot && (p.scope >= 1 || dist < 90); }
     } else if (k && fresh < 1.1 && sk.sense > 0.5 && w.id !== 'blade' && w.id !== 'ricochet' && p.ammo[p.slot] > 0 && (drum = this.drumBy(m, p, eye, k))) {
       const yaw = yawTo(drum.x - p.x, drum.z - p.z), pitch = pitchTo(drum.x - p.x, drum.y - eye.y, drum.z - p.z);
       this.look(yaw, pitch, 0.9); shoot = Math.hypot(wrap(yaw - this.yaw), pitch - this.pitch) * dist < 12;
     } else if (k && fresh < 5 && (fresh < 2.5 || dist < 500)) {
       this.look(yawTo(k.x - p.x, k.z - p.z), pitchTo(k.x - p.x, k.y + 56 - eye.y, k.z - p.z), 0.75);
-      if (w.zoom && this.mood === 'hold') b |= B.ALT;
+      if (w.zoom && (this.mood === 'hold' || (w.aimMove !== undefined && fresh < 1.2 && dist > 150 && sk.sense > 0.5))) b |= B.ALT;
       // Shoot through a crate, or clear a wall the rival is hiding behind
       if (fresh < 1.4 && k.sure >= 0.85 && sk.sense > 0.5 && p.ammo[p.slot] > w.mag * 0.4) {
         const t = m.world.trace(eye.x, eye.y, eye.z, k.x, k.y + 40, k.z, 0, 0, scratch);
@@ -395,10 +399,10 @@ export class Bot implements Brain {
         const q = nav.nearest(p.x + mx * 44, p.y, p.z + mz * 44, 1);
         if (q < 0 || Math.abs(nav.y[q] - p.y) > 40 || !m.world.free(p.x + mx * 20, p.y + 19, p.z + mz * 20, 16, 50)) { this.strafe *= -1; this.strafeT = 0.35; }
         if (this.rand() < sk.move * 1.4 || sk.move > 0.7) b |= this.push(mx, mz);
-        if (!st.still && sk.move > 0.5 && this.jumpT <= 0 && this.rand() < 0.012 * sk.move) { b |= B.JUMP; this.jumpT = 1.6; }
+        if (!st.still && sk.move > 0.5 && this.jumpT <= 0 && this.rand() < 0.012 * sk.move) { if (!MOVE.aiming) b |= B.JUMP; this.jumpT = 1.6; }
         if (sk.move > 0.5 && this.now - this.hurtAt < 0.15 && this.rand() < 0.03) this.slideT = 0.25;
       }
-      if (w.id === 'shotgun' && dist > 170 && dist < 420 && p.slideCd <= 0 && sk.move > 0.6) { b |= B.SPRINT; if (Math.hypot(p.vx, p.vz) > 245 && this.rand() < 0.08) this.slideT = 0.5; }
+      if (w.id === 'shotgun' && dist > 230 && dist < 420 && p.slideCd <= 0 && sk.move > 0.6) { b |= B.SPRINT; if (Math.hypot(p.vx, p.vz) > 245 && this.rand() < 0.08) this.slideT = 0.5; }
     } else if (this.mood === 'cover') {
       if (this.goal < 0) this.setMood('hunt', 3);
       else { b |= this.walk(m, me, this.goal, 12) | B.SPRINT; if (!this.path.length) { b |= p.ammo[p.slot] < w.mag ? (this.now % 0.3 < 0.05 ? B.RELOAD : 0) : 0; if (k && fresh > 1.2 && p.reloadT <= 0) this.setMood('hold', 1.6); } }
@@ -430,11 +434,26 @@ export class Bot implements Brain {
     }
     if (this.slideT > 0) b |= B.CROUCH;
 
+    b |= this.leaning(m, p, k, dist, fresh);
+    if (b & (B.LEANL | B.LEANR | B.ALT)) b &= ~B.SPRINT;
+
     // --- kit ---
     b |= this.kit(m, me, foe, eye, k, fresh, dist, low);
     this.lastHp = p.hp;
     return b;
   }
+
+  /** Leans toward the side that opens a line to the rival, and stays there while it fights from it. */
+  private leaning(m: Match, p: Seat['ps'], k: V3 | null, dist: number, fresh: number): number {
+    if (!MOVE.lean || !k || fresh > 4 || dist < 130 || !p.ground || p.slideT > 0 || this.skill.sense < 0.5) { this.leanSide = 0; return 0; }
+    if ((this.leanT -= DT) <= 0) {
+      this.leanT = this.r(0.25, 0.5); const at = { x: k.x, y: k.y + 50, z: k.z }, open = (lean: number) => m.world.sees(eyePos({ ...p, lean }), at);
+      if (open(0)) { if (!this.visible || this.mood === 'fight') this.leanSide = 0; }
+      else { const l = open(-1), r = open(1); this.leanSide = l && r ? this.leanSide || (this.rand() < 0.5 ? 1 : -1) : l ? -1 : r ? 1 : 0; }
+    }
+    return this.leanSide ? (this.leanSide > 0 ? B.LEANR : B.LEANL) : 0;
+  }
+  private leanSide = 0; private leanT = 0;
 
   private patrol(m: Match, me: Seat): number {
     const c = m.nav.crit, sg = me.id ? -1 : 1;

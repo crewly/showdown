@@ -17,7 +17,7 @@ export type EntKind = 'disc' | 'nade' | 'smoke' | 'breach' | 'sensor' | 'dart' |
 /** The last two are only on copies of a player: the gun it holds and the parts on it. */
 export type EntNet = [number, EntKind, number, number, number, number, number, number, number, WeaponId?, Fit?];
 
-export interface Rival { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; duck: number; ground: boolean; weapon: WeaponId; fit: Fit; slide: boolean; alive: boolean; scope: number; reload: boolean; revealed: boolean; hp: number;
+export interface Rival { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; duck: number; ground: boolean; weapon: WeaponId; fit: Fit; slide: boolean; alive: boolean; scope: number; lean: number; sprintT: number; vault: boolean; reload: boolean; revealed: boolean; hp: number;
   act: [ActId, number] | null; // what the hands did last and how many seconds ago, while that still shows
   hold: ActId | null; // held ready, not used yet
   load: number; draw: number; // reload done and draw left, both 0 to 1

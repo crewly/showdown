@@ -8,7 +8,7 @@ import { GADGETS, GRAV_H, GRAV_R, type GadgetId } from './gadgets.ts';
 import { CHARACTERS, type CharId } from './characters.ts';
 
 export const B = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, CROUCH: 32, SPRINT: 64, FIRE: 128, ALT: 256, RELOAD: 512, G1: 1024, G2: 2048, ABILITY: 4096, WALK: 8192, ULT: 16384,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, CROUCH: 32, SPRINT: 64, FIRE: 128, ALT: 256, RELOAD: 512, G1: 1024, G2: 2048, ABILITY: 4096, WALK: 8192, ULT: 16384, LEANL: 32768, LEANR: 65536,
 } as const;
 
 export interface Cmd {
@@ -32,6 +32,10 @@ export interface PState {
   gad: GadgetId[]; gadN: number[]; gadCd: number[]; abN: number; abCd: number;
   ult: number; ultT: number; // rounds charged, seconds left including the warning
   keep: number; // after a slide, the most speed a jump may carry on. 0 when it does not matter
+  lean: number; // -1 fully left to 1 fully right
+  sprintT: number; // 0: weapon ready, 1: fully lowered by sprinting
+  landT: number; // seconds of heavy feet left after a jump
+  vaultT: number; vaultY: number; vaultX: number; vaultZ: number; vaultD: number; // climbing: time left at most, height to reach, direction, distance left on top
   hp: number; alive: boolean;
 }
 
@@ -42,13 +46,15 @@ export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: 
     slideT: 0, slideCd: 0, dashT: 0, dashX: 0, dashZ: 0, sprint: false, prev: 0, jumpBuf: 0, step: 0, padT: 0,
     char, weapons, fits, slot: 0, ammo: defs.map((w) => w.mag), reserve: defs.map((w) => w.reserve),
     next: 0, reloadT: 0, drawT: 0, shot: 0, settle: 0, punchP: 0, punchY: 0, bloom: 0, scope: 0,
-    gad: [...gad], gadN: gad.map((g) => GADGETS[g].charges), gadCd: [0, 0], abN: CHARACTERS[char].ability.charges, abCd: 0, ult: 0, ultT: 0, keep: 0, hp: 100, alive: true,
+    gad: [...gad], gadN: gad.map((g) => GADGETS[g].charges), gadCd: [0, 0], abN: CHARACTERS[char].ability.charges, abCd: 0, ult: 0, ultT: 0, keep: 0, lean: 0, sprintT: 0, landT: 0, vaultT: 0, vaultY: 0, vaultX: 0, vaultZ: 0, vaultD: 0, hp: 100, alive: true,
   };
 }
 export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], fits: [...p.fits], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
 /** Is the ultimate running, after its warning? */
 export const ultOn = (p: PState) => p.ultT > 0 && p.ultT <= CHARACTERS[p.char].ultimate.time;
 export const eyeOf = (p: PState) => p.y + HULL.eyeStand - (HULL.eyeStand - HULL.eyeDuck) * p.duck;
+/** Where the player looks from, leaning included. The head's hit shape is centred on the same spot. */
+export const eyePos = (p: PState) => ({ x: p.x + Math.cos(p.yaw) * p.lean * HULL.lean, y: eyeOf(p) - Math.abs(p.lean) * HULL.leanDrop, z: p.z - Math.sin(p.yaw) * p.lean * HULL.lean });
 export const hullH = (p: PState) => (p.ducked ? HULL.duck : HULL.stand);
 export const weaponOf = (p: PState) => fitted(p.weapons[p.slot], p.fits[p.slot]);
 export const currentSpread = (p: PState) => spreadOf(weaponOf(p), Math.hypot(p.vx, p.vz), p.ground, p.duck, p.bloom, p.scope);
@@ -62,9 +68,9 @@ export interface StepEnv {
 }
 export interface StepOut {
   shots: number; jumped: boolean; landed: number; stepped: boolean; slid: boolean; reloadStart: boolean; reloadShell: boolean; reloadDone: boolean;
-  dry: boolean; drew: boolean; use: number; dashed: boolean; padded: boolean;
+  dry: boolean; drew: boolean; use: number; dashed: boolean; padded: boolean; vaulted: boolean;
 }
-export const newOut = (): StepOut => ({ shots: 0, jumped: false, landed: 0, stepped: false, slid: false, reloadStart: false, reloadShell: false, reloadDone: false, dry: false, drew: false, use: -1, dashed: false, padded: false });
+export const newOut = (): StepOut => ({ shots: 0, jumped: false, landed: 0, stepped: false, slid: false, reloadStart: false, reloadShell: false, reloadDone: false, dry: false, drew: false, use: -1, dashed: false, padded: false, vaulted: false });
 
 const tr = newTrace(), tr2 = newTrace();
 
@@ -85,6 +91,8 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   const def = weaponOf(p), mods = CHARACTERS[p.char].mods;
   p.slideCd = Math.max(0, p.slideCd - DT);
   p.padT = Math.max(0, p.padT - DT);
+  p.landT = Math.max(0, p.landT - DT);
+  if (p.vaultT > 0) { vaultStep(p, w); leanStep(p, w, 0); return; }
 
   // Fields
   let grav = M.gravity;
@@ -102,13 +110,14 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
 
   // Slide: crouch while running
   if (press & B.CROUCH && p.ground && speed > M.slideMinSpeed && p.slideCd <= 0) {
-    const s = Math.max(speed, M.slideBoost) / speed;
+    const s = Math.max(speed, M.slideBoost * (M.aiming ? def.speed : 1)) / speed;
     p.vx *= s; p.vz *= s;
     p.keep = Math.max(speed, M.maxSpeed * def.speed * M.sprintMul); // the slide's own push ends with the slide
     p.slideT = M.slideTime; p.slideCd = M.slideCooldown * (mods.slideCd ?? 1);
     out.slid = true;
   }
   if (p.slideT > 0) { p.slideT -= DT; if (!crouch || speed < 120) p.slideT = 0; }
+  const leaning = M.lean ? (b & B.LEANR ? 1 : 0) - (b & B.LEANL ? 1 : 0) : 0;
   duckStep(p, w, crouch);
 
   // Wish direction
@@ -119,10 +128,16 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   let wish = f || r ? M.maxSpeed * def.speed : 0;
   const walk = (b & B.WALK) !== 0;
   p.sprint = (b & B.SPRINT) !== 0 && !walk && f > 0 && !(b & B.FIRE) && p.scope === 0 && !p.ducked;
+  // Aiming, leaning and the moment after a shot keep the weapon up
+  if (M.aiming && (b & B.ALT || leaning || p.settle < 0.22 || p.landT > 0)) p.sprint = false;
+  if (M.sprintIn) p.sprintT = clamp(p.sprintT + (p.sprint && speed > 120 ? DT / M.sprintIn : -DT / Math.max(DT, (def.sprintOut ?? 0) * (mods.drawMul ?? 1))), 0, 1); else p.sprintT = 0;
+  if (f < 0) wish *= M.backMul; else if (!f) wish *= M.sideMul;
   if (p.char === 'vex' && ultOn(p)) wish *= 1.12;
   if (p.sprint) wish *= M.sprintMul;
   if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul; else if (walk) wish *= M.walkMul;
-  if (p.scope > 0) wish *= def.scopeSpeed ?? SCOPE.speed;
+  if (p.scope > 0) wish *= M.aiming ? 1 - (1 - (def.scopeSpeed ?? SCOPE.speed)) * p.scope : def.scopeSpeed ?? SCOPE.speed;
+  if (leaning) wish *= M.leanMul;
+  if (p.landT > 0) wish *= 0.7;
 
   // Dash
   if (p.dashT > 0) {
@@ -133,7 +148,8 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
 
   // Jump. A press shortly before landing still counts.
   if (press & B.JUMP) p.jumpBuf = 0.06; else p.jumpBuf = Math.max(0, p.jumpBuf - DT);
-  if (p.ground && (p.jumpBuf > 0 || (M.autoBhop && b & B.JUMP))) {
+  if (p.ground && p.jumpBuf > 0 && M.vaultHeight && startVault(p, w, f || r ? wx : -sy, f || r ? wz : -cy)) { p.jumpBuf = 0; out.vaulted = true; leanStep(p, w, 0); return; }
+  if (p.ground && p.landT <= 0 && (p.jumpBuf > 0 || (M.autoBhop && b & B.JUMP))) {
     const s = Math.hypot(p.vx, p.vz), top = Math.min(M.bhopMaxSpeed, p.keep || Infinity);
     if (s > top && p.dashT <= 0) { p.vx *= top / s; p.vz *= top / s; }
     p.keep = 0;
@@ -145,6 +161,9 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
     if (p.ground) {
       friction(p, p.slideT > 0 ? M.slideFriction : M.friction, p.slideT > 0 ? 0 : M.stopSpeed);
       accelerate(p, wx, wz, wish, p.slideT > 0 ? 1.2 : M.accelerate, wish);
+    } else if (M.airControl && p.padT <= 0) {
+      const top = Math.max(Math.hypot(p.vx, p.vz), wish); accelerate(p, wx, wz, wish, M.airControl, wish);
+      const s = Math.hypot(p.vx, p.vz); if (s > top) { p.vx *= top / s; p.vz *= top / s; }
     } else accelerate(p, wx, wz, wish, M.airAccelerate, Math.min(wish, M.airWishCap));
   }
 
@@ -163,7 +182,8 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
     p.vy -= grav * DT * 0.5;
   }
   categorize(p, w);
-  if (!wasGround && p.ground) { out.landed = -fall; p.step = 40; }
+  if (!wasGround && p.ground) { out.landed = -fall; p.step = 40; if (-fall > 180) p.landT = M.landTime; }
+  leanStep(p, w, p.ground && p.slideT <= 0 && p.dashT <= 0 ? leaning : 0);
   if (p.ground && p.slideT <= 0) {
     p.step += Math.hypot(p.vx, p.vz) * DT;
     if (p.step > 78) { p.step = 0; out.stepped = !walk || Math.hypot(p.vx, p.vz) > 150; }
@@ -196,7 +216,43 @@ function duckStep(p: PState, w: World, crouch: boolean) {
       if (!t.solid && w.free(p.x, t.y + 0.05, p.z)) { p.y = t.y + 0.05; p.ducked = false; p.duck = 0; }
     }
   }
-  p.duck = clamp(p.duck + (p.ducked ? 1 : -1) * DT / 0.11, 0, 1);
+  p.duck = clamp(p.duck + (p.ducked ? 1 : -1) * DT / MOVE.duckTime, 0, 1);
+}
+
+/** Leans toward `want`, and never further than the head has room for. */
+function leanStep(p: PState, w: World, want: number) {
+  const k = DT / MOVE.leanTime; p.lean += clamp(want - p.lean, -k, k);
+  if (!p.lean) return;
+  const side = Math.sign(p.lean) * HULL.lean, y = eyeOf(p) - 9;
+  p.lean = clamp(p.lean, -1, 1);
+  const t = w.trace(p.x, y, p.z, p.x + Math.cos(p.yaw) * side, y, p.z - Math.sin(p.yaw) * side, 8, 16, tr);
+  if (t.t < Math.abs(p.lean)) p.lean = Math.sign(p.lean) * t.t;
+}
+
+const CLIMB = 26; // how far onto the cover a climb carries
+/** Climbs onto or over cover right ahead, if it is low enough and there is room on top. */
+function startVault(p: PState, w: World, dx: number, dz: number): boolean {
+  const h = HULL.duck, H = HULL.half, y0 = p.y + HULL.step + 1;
+  const look = 14 + Math.max(0, p.vx * dx + p.vz * dz) * 0.11, hit = w.trace(p.x, y0, p.z, p.x + dx * look, y0, p.z + dz * look, H, h, tr).t; // running players press early
+  if (hit >= 1) return false;
+  const on = hit * look + CLIMB;
+  const top = w.trace(p.x, p.y + 0.1, p.z, p.x, p.y + MOVE.vaultHeight + 1, p.z, H, h, tr).y;
+  const x = p.x + dx * on, z = p.z + dz * on, over = w.trace(p.x, top, p.z, x, top, z, H, h, tr);
+  if (over.t < 1 || over.solid) return false;
+  const down = w.trace(x, top, z, x, y0, z, H, h, tr);
+  if (down.t >= 1 || down.solid || down.ny < 0.7 || down.y - p.y <= HULL.step) return false;
+  p.vaultY = down.y; p.vaultX = dx; p.vaultZ = dz; p.vaultD = on; p.vaultT = 0.9;
+  p.ducked = true; p.ground = false; p.slideT = 0; p.sprint = false; p.sprintT = 1;
+  return true;
+}
+/** Up, then forward. It uses the same collision as walking, so a climb can never end inside something. */
+function vaultStep(p: PState, w: World) {
+  p.vaultT -= DT; p.duck = Math.min(1, p.duck + DT / MOVE.duckTime); p.sprintT = 1;
+  const rise = p.vaultY + 0.5 - p.y, s = rise > 0.1 ? 130 : 190;
+  p.vx = p.vaultX * s; p.vz = p.vaultZ * s; p.vy = clamp(rise / DT, 0, MOVE.vaultSpeed);
+  const x = p.x, z = p.z; slideMove(p, w, DT);
+  p.vaultD -= (p.x - x) * p.vaultX + (p.z - z) * p.vaultZ;
+  if (p.vaultD <= 0 || p.vaultT <= 0) { p.vaultT = 0; p.vy = 0; p.jumpBuf = 0; }
 }
 
 function categorize(p: PState, w: World) {
@@ -316,7 +372,7 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
 
   // Scope
   if (w.zoom) {
-    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && (w.holdScope || p.next < w.interval - 0.2) && p.ground;
+    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && (w.holdScope || p.next < w.interval - 0.2) && p.ground && (!MOVE.aiming || (p.sprintT <= 0 && p.vaultT <= 0 && p.slideT <= 0));
     p.scope = clamp(p.scope + (want ? DT / (w.scopeIn ?? SCOPE.time) : -DT / 0.08), 0, 1);
   } else p.scope = 0;
 
@@ -338,9 +394,10 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
   // Trigger
   const trig = w.auto ? c.b & B.FIRE : press & B.FIRE;
   // A click that comes slightly early on a semi-auto is kept until the weapon is ready
-  if (!w.auto && press & B.FIRE && p.next > 0 && p.next < 0.12) p.settle = -1;
-  const queued = !w.auto && p.settle < 0 && p.next <= 0;
-  if ((trig || queued) && p.next <= 0 && p.drawT <= 0 && p.reloadT <= 0) {
+  const low = s < 2 && (p.sprintT > 0 || p.vaultT > 0); // the weapon is still coming up
+  if (press & B.FIRE && ((!w.auto && p.next > 0 && p.next < 0.12) || (low && p.vaultT <= 0))) p.settle = -1;
+  const queued = p.settle < 0 && p.next <= 0;
+  if ((trig || queued) && !low && p.next <= 0 && p.drawT <= 0 && p.reloadT <= 0) {
     if (w.mag > 0 && p.ammo[s] <= 0) { out.dry = !!(press & B.FIRE); p.settle = Math.max(p.settle, 1); return; }
     if (w.mag > 0) p.ammo[s]--;
     p.next = Math.max(p.next, -DT) + w.interval;
