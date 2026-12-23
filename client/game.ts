@@ -17,23 +17,26 @@ import type { Worn } from '../shared/skins.ts';
 import { WEAPONS } from '../shared/weapons.ts';
 import { bulletFilter, newTrace, type World } from '../shared/world.ts';
 import type { Sound } from './audio.ts';
+import { Board } from './board.ts';
 import { Fx } from './fx.ts';
 import type { Hud } from './hud.ts';
 import type { Input } from './input.ts';
 import type { Link } from './link.ts';
 import { buildBody, type Body } from './models.ts';
+import { piecePictures } from './pieces.ts';
 import type { Settings } from './settings.ts';
 import { Stage, TEAM, type Quality } from './stage.ts';
 import { ViewModel } from './viewmodel.ts';
 
 type Snap = Extract<ServerMsg, { t: 's' }>;
-const tr = newTrace();
+const tr = newTrace(), FRONT = 6; // a new piece faces the rival's side
+
 const TRACER: Record<string, [number, number]> = { revolver: [0xffd9a0, 1.1], pistol: [0xffe7b0, 0.6], autopistol: [0xffe28a, 0.5], shotgun: [0xffc98a, 0.45], smg: [0xffe7b0, 0.5], carbine: [0xffdf9a, 0.7], longrifle: [0xcdf2ff, 1.8] };
 
 export class Game {
   landed = 0; // hits on the rival this match, used for crate points
   you = 0; map!: MapDef; world!: World; nav!: Nav; stage!: Stage; fx!: Fx; vm!: ViewModel; seats: SeatInfo[] = []; round = 1; rounds = 7; code = ''; ready = false; phase: Phase = 'wait'; left = 0; snap: Snap | null = null; objects = new Map<number, Placed>();
-  me!: PState; cam = new T.PerspectiveCamera(70, 1, 1.5, 9000); paused = false; item: ObjKind | null = null; rot = 0; ghostOk = false; ghostWhy = ''; fps = 60; ping = 0;
+  me!: PState; cam = new T.PerspectiveCamera(70, 1, 1.5, 9000); paused = false; item: ObjKind | null = null; rot = FRONT; board!: Board; spot: { x: number; z: number } | null = null; hover = 0; pictures = new Map<ObjKind, string>(); high = 0; private show = false; ghostOk = false; ghostWhy = ''; fps = 60; ping = 0;
   private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number; act: ActId | null; t: number }>(); private lastAct: { id: ActId; at: number } | null = null; private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private bob = 0; private stride = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
   constructor(private r: T.WebGLRenderer, public link: Link, private s: Settings, private input: Input, private snd: Sound, private hud: Hud, private quality: Quality, private env3: T.Texture | null) { link.onmsg = (m) => this.msg(m); link.onstate = (t) => hud.wait(t); snd.occluded = (p) => { if (!this.ready) return false; const c = this.cam.position; return this.world.trace(c.x, c.y, c.z, p.x, p.y + 30, p.z, 0, 0, newTrace()).t < 1; }; this.pinger = setInterval(() => { if (!link.local) link.send({ t: 'ping', c: performance.now() }); }, 2000); }
   private pinger: ReturnType<typeof setInterval>;
@@ -49,7 +52,7 @@ export class Game {
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
     applyMove(m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
-    this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
+    this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.board = new Board(this.map, this.you); this.pictures = piecePictures(this.r, BUILD_KINDS, TEAM.me, this.stage.paint); this.item = this.spot = null; this.high = 0; this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
     this.stage.handOf = (seat) => (seat === this.you ? (this.me?.alive && this.vm.ready ? this.vm.handWorld(this.cam, new T.Vector3()) : null) : this.body?.root.visible ? this.body.hand(new T.Vector3()) : null);
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); this.vm.worn = m.seats[m.you].skins ?? {}; for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
   }
@@ -67,10 +70,11 @@ export class Game {
     for (const c of this.pend) { const o = newOut(); stepPlayer(p, c, this.env(), o); for (let i = 0; i < o.shots; i++) applyKick(p, c.s); }
     const dx = was.x - p.x, dy = was.y - p.y, dz = was.z - p.z, d = Math.hypot(dx, dy, dz); if (d > 90) { this.err.set(0, 0, 0); this.prev = clonePlayer(p); } else if (d > 0.01) { this.err.x += dx; this.err.y += dy; this.err.z += dz; this.prev.x -= dx; this.prev.y -= dy; this.prev.z -= dz; if (this.err.length() > 60) this.err.set(0, 0, 0); } this.me = p;
   }
-  private env(): StepEnv { const f: Field[] = []; for (const e of this.snap?.en ?? []) if (e[1] === 'gravity' || e[1] === 'pad') f.push({ k: e[1], x: e[3], y: e[4], z: e[5], yaw: e[6] }); const o = this.snap?.op; return { world: this.world, fields: f, other: o?.alive ? o : null, armed: this.phase === 'live', frozen: this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' }; }
+  private env(): StepEnv { const f: Field[] = []; for (const e of this.snap?.en ?? []) if (e[1] === 'gravity' || e[1] === 'pad') f.push({ k: e[1], x: e[3], y: e[4], z: e[5], yaw: e[6] }); const o = this.snap?.op; return { world: this.world, fields: f, other: o?.alive ? o : null, armed: this.phase === 'live', frozen: this.phase === 'build' || this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' }; }
   private onPhase(p: Phase) {
-    this.phase = p; if (p === 'build' || p === 'count') { this.pend = []; this.deadT = this.foeDead = 0; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.err.set(0, 0, 0); this.ready = false; if (this.body) this.body.root.visible = true; }
-    if (p === 'build') { this.item = this.item ?? 'barrier'; this.rot = 0; this.fx.clearMarks(); } if (p === 'live') this.snd.play('go'); if (p !== 'build') this.stage.showGhost(null, false); this.hud.phase(this);
+    this.show = p === 'count' && this.phase === 'build'; this.phase = p; if (p === 'build' || p === 'count') { this.pend = []; this.deadT = this.foeDead = 0; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.err.set(0, 0, 0); this.ready = false; if (this.body) this.body.root.visible = true; }
+    if (p === 'build') { this.item = this.spot = null; this.rot = FRONT; this.board.reset(); this.fx.clearMarks(); this.input.cx ||= innerWidth / 2; this.input.cy ||= innerHeight / 2; this.input.release(); }
+    this.input.board = p === 'build' ? { tap: (x, y) => this.tapAt(x, y), drag: (x, y) => this.dragBy(x, y), pinch: (k, x, y) => { this.board.pinch(k); this.board.drag(x, y, innerHeight); } } : null; if (p === 'live') this.snd.play('go'); if (p !== 'build') this.stage.showGhost(null, 'ok'); this.hud.phase(this);
   }
   private event(e: Ev) {
     const mine = 'p' in e && e.p === this.you, fx = this.fx, wallC = this.map.look.prop;
@@ -87,10 +91,9 @@ export class Game {
       case 'step': this.snd.step(e, e.vol, e.y > 60 && this.map.id === 'overpass'); if (e.ripple) fx.ring(e.x, e.y, e.z, 34, TEAM.foe, 0.7, true); break;
       case 'land': case 'jump': case 'slide': case 'dash': this.snd.play(e.k, e, e.vol); break;
       case 'reload': this.snd.play('out', e, 0.8); break;
-      case 'obj': this.addObj(e.o); this.snd.play('place', e.o, 0.8); if (e.o.owner === this.you) this.snd.done('place'); fx.ring(e.o.x, e.o.y, e.o.z, 70, e.o.owner === this.you ? TEAM.me : TEAM.foe, 0.4); break;
+      case 'obj': this.addObj(e.o); this.snd.play('place', this.phase === 'build' ? null : e.o, 0.8); if (e.o.owner === this.you) this.snd.done('place'); fx.ring(e.o.x, e.o.y, e.o.z, 70, e.o.owner === this.you ? TEAM.me : TEAM.foe, 0.4); break;
       case 'objx': { const o = this.objects.get(e.id); if (o && e.broke) { const d = OBJECTS[o.kind]; fx.debris(o.x, o.y, o.z, d.w * 0.7, d.h, new T.MeshStandardMaterial({ color: d.mat === 'wood' ? 0xc99455 : d.mat === 'metal' ? 0x8fa3a8 : 0xd9d6cd, roughness: 0.8 }), this.quality === 'low' ? 7 : 16); this.snd.play('break', o); } this.dropObj(e.id); break; }
       case 'objh': { const o = this.objects.get(e.id); if (o) o.hp = e.hp; break; }
-      case 'glass': { const o = this.objects.get(e.id); if (o) { this.addObj({ ...o, glass: true }); this.snd.play('glass', o); for (let i = 0; i < 34; i++) fx.part(o.x + (Math.random() - 0.5) * 60, o.y + 40 + Math.random() * 44, o.z + (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 160, 40, (Math.random() - 0.5) * 160, 0.8, 3.5, 0xd3f3f3, 700); } break; }
       case 'phase': { const o = this.objects.get(e.id); if (o) { o.phase = e.on ? 1 : 0; for (const b of this.world.dynamics) if (b.obj === e.id) b.off = e.on; this.stage.phase(e.id, e.on); } break; }
       case 'fx': this.fxEvent(e); break;
       case 'deny': this.vm.refuse(); this.lastAct = null; this.hud.toast(e.why); this.snd.play('deny'); break;
@@ -109,7 +112,7 @@ export class Game {
 
   // ---------- local simulation ----------
   private tick() {
-    const inp = this.input; let bits = inp.bits(); if (this.phase === 'build') bits &= ~(B.FIRE | B.ALT | B.RELOAD); else if (inp.touch && this.s.autofire && this.wantFire && (weaponOf(this.me).auto || !(this.me.prev & B.FIRE))) bits |= B.FIRE;
+    const inp = this.input; let bits = inp.bits(); if (this.phase === 'build') bits = 0; else if (inp.touch && this.s.autofire && this.wantFire && (weaponOf(this.me).auto || !(this.me.prev & B.FIRE))) bits |= B.FIRE;
     if (inp.touch && this.s.autoLean && MOVE.lean && bits & B.ALT && !(bits & (B.LEANL | B.LEANR))) bits |= this.corner();
     const c: Cmd = { s: ++this.seq, b: bits, y: inp.yaw, p: inp.pitch, v: this.rk, w: inp.slot }; inp.slot = -1; this.prev = clonePlayer(this.me); const o = newOut(), p = this.me, was = p.slot;
     if (this.phase === 'live' && p.ammo[p.slot] === 0 && p.reserve[p.slot] === 0 && c.w < 0 && p.slot < 2) c.w = p.slot === 0 && p.ammo[1] + p.reserve[1] > 0 ? 1 : 2;
@@ -134,26 +137,45 @@ export class Game {
   }
 
   // ---------- building ----------
-  private ghostSpot(kind: ObjKind) {
-    const p = this.me, d = dirFrom(this.input.yaw, this.input.pitch), e = { x: p.x, y: eyeOf(p), z: p.z }, far = 900, t = this.world.trace(e.x, e.y, e.z, e.x + d.x * far, e.y + d.y * far, e.z + d.z * far, 0, 0, tr, (b) => b.mat !== 'clip'); let x = t.x, z = t.z, y = t.y; const l = Math.hypot(x - p.x, z - p.z), R = RULES.reach - 12;
-    if (l > R) { x = p.x + ((x - p.x) / l) * R; z = p.z + ((z - p.z) / l) * R; y = p.y; } else if (t.t < 1 && t.ny < 0.7) { const k = OBJECTS[kind].d / 2 + 4; x += t.nx * k; z += t.nz * k; }
-    return { kind, x, y, z, rot: ((Math.round(this.input.yaw / (Math.PI / 4)) * 3 + this.rot) % ROT_STEPS + ROT_STEPS) % ROT_STEPS };
-  }
+  /** Whole steps of 8 units, so that pieces line up easily. */
+  private ask(kind: ObjKind) { const p = this.spot!; return { kind, x: Math.round(p.x / 8) * 8, y: 0, z: Math.round(p.z / 8) * 8, rot: ((this.rot % ROT_STEPS) + ROT_STEPS) % ROT_STEPS }; }
+  private own(id: number) { const o = this.objects.get(id); return o && o.owner === this.you ? o : null; }
+  private at(x: number, y: number) { return this.board.pick(x, y, innerWidth, innerHeight, this.world); }
+  /** Touch: a tap picks up one of your pieces, or puts the held piece there. */
+  private tapAt(x: number, y: number) { const p = this.at(x, y); if (!p) return; if (this.own(p.obj)) this.pickUp(p.obj); else if (this.item) this.spot = { x: p.x, z: p.z }; }
+  /** Touch: the held piece moves as far as the finger does, wherever the finger is, so the finger never has to cover it. */
+  private dragBy(dx: number, dy: number) { if (!this.item || !this.spot) { this.board.drag(dx, dy, innerHeight); return; } const d = this.board.toward(dx, dy, innerHeight); this.spot.x = clamp(this.spot.x + d.x, -this.map.hx, this.map.hx); this.spot.z = clamp(this.spot.z + d.z, -this.map.hz, this.map.hz); }
+  /** Touch: pulling a piece out of the panel holds it above the finger. */
+  pull(x: number, y: number) { const p = this.at(x, y - 64); if (p) this.spot = { x: p.x, z: p.z }; }
+  choose(k: ObjKind | null) { if (this.phase !== 'build') return; this.item = k; this.hover = 0; if (k && this.input.touch && !this.spot) { const p = this.at(innerWidth / 2, innerHeight * 0.55); if (p) this.spot = { x: p.x, z: p.z }; } if (!k) this.spot = null; this.snd.play('ui'); this.hud.item(this); }
+  turn(n = 1) { this.rot += 3 * n; this.snd.play('ui'); }
+  private pickUp(id: number) { const o = this.own(id); if (!o) return; this.link.send({ t: 'sell', id }); this.item = o.kind; this.rot = o.rot; this.spot = { x: o.x, z: o.z }; this.hover = 0; this.snd.play('pop'); this.hud.item(this); }
   private ctx(build: boolean): PlaceCtx { const ps: { x: number; y: number; z: number }[] = [this.me]; if (this.snap?.op?.alive) ps.push(this.snap.op); return { map: this.map, world: this.world, nav: this.nav, owner: this.you, from: this.me, players: ps, keepClear: (this.snap?.en ?? []).filter((e) => e[1] === 'beacon' || e[1] === 'pad' || e[1] === 'double').map((e) => ({ x: e[3], y: e[4], z: e[5], r: 34 })), building: build }; }
   private preview(dt: number) {
-    this.ghostT -= dt; if (this.ghostT > 0) return; this.ghostT = 0.04; let kind: ObjKind | null = null, build = true; const held = this.me.prev, p = this.me;
-    if (this.phase === 'build') kind = this.item; else if (this.phase === 'live' && p.alive) { build = false; if ((held & B.G1 && p.gad[0] === 'wall' && p.gadN[0] > 0) || (held & B.G2 && p.gad[1] === 'wall' && p.gadN[1] > 0)) kind = 'snapwall'; else if (held & B.ABILITY && CHARACTERS[p.char].ability.id === 'fabricate' && p.abN > 0) kind = 'crate'; }
-    if (!kind) { this.stage.showGhost(null, false); this.ghostWhy = ''; return; } const a = build ? this.ghostSpot(kind) : quickSpot(p, this.world, kind), r = checkPlacement(a, this.ctx(build)); let why = r.ok ? '' : r.why; const mine = this.seats[this.you];
-    if (build && r.ok) { if (mine.budget < OBJECTS[kind].cost) why = 'Not enough budget'; else if (this.count() >= mine.cap) why = `Limit of ${mine.cap} objects reached`; }
-    this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y || (a.y > 60 ? a.y : 0), z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, glass: false, until: 0, phase: 0 }, !why);
+    this.ghostT -= dt; if (this.ghostT > 0) return; this.ghostT = this.phase === 'build' ? 0.016 : 0.04; const held = this.me.prev, p = this.me; let kind: ObjKind | null = null; const build = this.phase === 'build'; this.ghostWhy = '';
+    if (build) {
+      if (!this.input.touch) { const q = this.at(this.input.cx, this.input.cy); this.spot = q ? { x: q.x, z: q.z } : null; this.hover = q && !this.hud.over && this.own(q.obj) ? q.obj : 0; }
+      if (this.hover) { this.ghostOk = false; this.stage.showGhost(this.objects.get(this.hover)!, 'pick'); return; } kind = this.spot && !this.hud.over ? this.item : null;
+    } else if (this.phase === 'live' && p.alive) { if ((held & B.G1 && p.gad[0] === 'wall' && p.gadN[0] > 0) || (held & B.G2 && p.gad[1] === 'wall' && p.gadN[1] > 0)) kind = 'snapwall'; else if (held & B.ABILITY && CHARACTERS[p.char].ability.id === 'fabricate' && p.abN > 0) kind = 'crate'; }
+    if (!kind) { this.ghostOk = false; this.stage.showGhost(null, 'ok'); return; }
+    const a = build ? this.ask(kind) : quickSpot(p, this.world, kind), key = [a.kind, a.x, a.z, a.rot, this.nav.version, build, build || `${p.x | 0},${p.y | 0},${p.z | 0}`].join(); let r = this.checked; if (key !== this.checkKey || !r) { this.checkKey = key; r = this.checked = checkPlacement(a, this.ctx(build)); }
+    const why = (build && this.cannot(kind)) || (r.ok ? '' : r.why);
+    this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y, z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, until: 0, phase: 0 }, why ? 'bad' : 'ok');
   }
+  private checkKey = ''; private checked: ReturnType<typeof checkPlacement> | null = null;
+  /** Why this kind of piece can't be bought right now, or nothing. */
+  cannot(k: ObjKind): string { const s = this.seats[this.you], d = OBJECTS[k]; if (!s) return ''; if (this.count() >= s.cap) return `All ${s.cap} pieces are placed`; if (d.most && this.count(k) >= d.most) return `Only ${d.most} of these`; return s.budget < d.cost ? 'Not enough budget' : ''; }
   /** Rounds still to play before the next build phase, after the current one. Null when no more building comes. */
   buildIn(): number | null { return this.ot ? null : RULES.buildEvery - 1 - ((this.round - 1) % RULES.buildEvery); }
   ot = false;
-  count() { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until) n++; return n; }
-  place() { if (this.phase !== 'build' || !this.item) return; const a = this.ghostSpot(this.item); this.link.send({ t: 'place', ...a }); }
-  remove() { if (this.phase !== 'build') return; const d = dirFrom(this.input.yaw, this.input.pitch), y = eyeOf(this.me), t = this.world.trace(this.me.x, y, this.me.z, this.me.x + d.x * 600, y + d.y * 600, this.me.z + d.z * 600, 0, 0, newTrace()), o = t.brush?.obj ? this.objects.get(t.brush.obj) : undefined; if (o && o.owner === this.you) { this.link.send({ t: 'sell', id: o.id }); this.snd.play('pop'); } else this.hud.toast('Aim at one of your own objects to remove it'); }
-  cycle(n: number) { const i = BUILD_KINDS.indexOf(this.item ?? 'barrier'); this.item = BUILD_KINDS[(i + n + BUILD_KINDS.length) % BUILD_KINDS.length]; this.snd.play('ui'); this.hud.item(this); }
+  count(k?: ObjKind) { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until && (!k || o.kind === k)) n++; return n; }
+  place() {
+    if (this.phase !== 'build') return; if (this.hover) { this.pickUp(this.hover); return; } if (!this.item || !this.spot || this.hud.over) return;
+    if (!this.ghostOk) { if (this.phase !== 'build') this.hud.toast(this.ghostWhy || 'Not here'); this.snd.play('deny'); return; }
+    this.link.send({ t: 'place', ...this.ask(this.item) }); if (this.input.touch) { this.item = null; this.spot = null; this.hud.item(this); }
+  }
+  /** Mouse: takes back the piece under the cursor, or puts away the one in hand. Touch: puts it away. */
+  remove() { if (this.phase !== 'build') return; if (this.hover) { this.link.send({ t: 'sell', id: this.hover }); this.hover = 0; this.snd.play('pop'); } else if (this.item) this.choose(null); }
 
   // ---------- drawing ----------
   private rivalAt(): Rival | null {
@@ -170,14 +192,20 @@ export class Game {
     const c = this.cam, op = this.rivalAt(), W = weaponOf(p), base = 2 * Math.atan(Math.tan((this.s.fov * Math.PI) / 360) * 0.5625), zoom = W.zoom && p.scope > 0 ? lerp(1, W.zoom, p.scope) : 1, fov = 2 * Math.atan(Math.tan(base / 2) / zoom); this.input.scale = zoom > 1.6 || !MOVE.aiming ? (zoom > 1.05 ? this.s.scopeSens / zoom : 1) : 1 / zoom;
     const side = clamp(((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 300) * -0.012, -0.02, 0.02) - (p.slideT > 0 ? 0.05 : 0) - p.lean * 0.16 + (p.vaultT > 0 ? 0.05 : 0) + Math.sin(this.stride) * 0.004 * this.bob; this.roll += (side - this.roll) * Math.min(1, dt * 9); const sh = this.shake * 0.02, live = p.alive || this.phase === 'build';
     if (this.deadT > 0 && !p.alive) { this.deadT += dt; const k = Math.min(1, this.deadT / 0.7); y = lerp(y, p.y + 18, k * k); const t = op ?? { x: 0, y: 0, z: 0 }; const wy = yawTo(t.x - x, t.z - z), wp = pitchTo(t.x - x, t.y + 40 - y, t.z - z); if (this.deadT > 0.5) { this.input.yaw = wrap(this.input.yaw + wrap(wy - this.input.yaw) * Math.min(1, dt * 4)); this.input.pitch += (wp - this.input.pitch) * Math.min(1, dt * 4); } this.roll = k * 0.35; }
-    c.position.set(x, y, z); c.rotation.set(this.input.pitch + p.punchP + (Math.random() - 0.5) * sh, this.input.yaw + p.punchY + (Math.random() - 0.5) * sh, this.roll, 'YXZ'); c.fov = (fov * 180) / Math.PI; c.aspect = w / h; c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fx.setScale(this.r.domElement.height, c.fov); this.snd.listener(x, y, z, this.input.yaw);
+    if (this.high === 0) c.clearViewOffset(); c.near = 1.5; c.position.set(x, y, z); c.rotation.set(this.input.pitch + p.punchP + (Math.random() - 0.5) * sh, this.input.yaw + p.punchY + (Math.random() - 0.5) * sh, this.roll, 'YXZ'); c.fov = (fov * 180) / Math.PI; c.aspect = w / h; this.rise(c, dt, w, h); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fx.setScale(this.r.domElement.height, c.fov); this.snd.listener(x, y, z, this.input.yaw);
     this.drawRival(op, dt); this.drawDoubles(op, dt); if (run) this.preview(dt); if (this.input.touch) this.assist(op, dt);
     this.vm.look(this.input.dx, this.input.dy); this.input.dx = this.input.dy = 0; const ents: EntNet[] = this.snap?.en ?? [];
     this.stage.update(dt, this.phase === 'build', this.snap?.zo ?? false, this.snap?.zp ?? [0, 0], ents, c, !!((this.snap?.pr ?? 0) & 1)); this.fx.update(dt, new T.Vector3());
     const cd = Math.ceil(this.left); if ((this.phase === 'count' || (this.phase === 'build' && cd <= 5)) && cd !== this.lastLeft && cd > 0) this.snd.play('tick'); this.lastLeft = cd;
     this.r.autoClear = false; this.r.clear(); this.r.render(this.stage.scene, c);
-    if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held(), low: MOVE.sprintIn ? p.sprintT : undefined, vault: p.vaultT > 0, drift: clamp((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 250, -1, 1) }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
+    if (live && this.phase !== 'done' && p.alive && this.high === 0 && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held(), low: MOVE.sprintIn ? p.sprintT : undefined, vault: p.vaultT > 0, drift: clamp((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 250, -1, 1) }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
     this.hud.frame(this, dt, op, h);
+  }
+  /** Lifts the camera above the arena to build, and after building flies it back down into the player's eyes. */
+  private rise(c: T.PerspectiveCamera, dt: number, w: number, h: number) {
+    const t = this.phase === 'build' ? 1 : this.show ? clamp((this.left - 2) / 1.3, 0, 1) : 0, k = (this.high = t * t * (3 - 2 * t)), b = this.board; this.stage.above(k, k > 0);
+    if (!k) return; b.aim(w, h, this.phase === 'build' ? this.hud.inset() : { l: 0, r: 0, t: 60, b: 10 }, this.phase !== 'build', dt); const q = b.cam;
+    c.position.lerp(q.position, k); c.quaternion.slerp(q.quaternion, k); c.fov = lerp(c.fov, q.fov, k); c.near = lerp(1.5, q.near, k * k); if (q.view) c.setViewOffset(w, h, q.view.offsetX * k, q.view.offsetY * k, w, h);
   }
   /** What a player wears on their weapons, on every copy of them, so a decoy never gives itself away. */
   private wornBy(p: number): Worn { return p === this.you || this.s.rivalSkins ? this.seats[p]?.skins ?? {} : {}; }

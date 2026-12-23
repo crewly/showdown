@@ -29,36 +29,44 @@ export class Hud {
     E.kit = h('div', 'kit', '', r); for (let i = 0; i < 4; i++) { const s = h('div', 'slot', '', E.kit); h('span', '', '', s); h('kbd', '', '', s); h('b', '', '', s); h('i', '', '', s); this.slots.push(s); }
     E.cross = h('canvas', 'cross', '', r); this.cg = (E.cross as HTMLCanvasElement).getContext('2d')!; E.hitm = h('div', 'hitm', '', r); for (let i = 0; i < 4; i++) { const l = h('i', '', '', E.hitm); l.style.transform = `rotate(${45 + i * 90}deg) translateY(-13px)`; }
     E.banner = h('div', 'banner hide', '', r); E.bt = h('b', '', '', E.banner); E.bx = h('span', '', '', E.banner);
-    E.build = h('div', 'build hide', '', r); const m = h('div', 'money', '', E.build); E.cash = h('b', '', '', m); E.cnt = h('span', '', '', m); E.why = h('span', 'why', '', m); const it = h('div', 'items', '', E.build);
-    BUILD_KINDS.forEach((k, i) => { const d = OBJECTS[k], x = h('button', 'item', '', it); h('span', '', d.name, x); h('kbd', '', String(i + 1), x); h('b', '', String(d.cost), x); x.onclick = () => { this.g!.item = k; this.item(this.g!); }; this.items.push(x); });
-    E.keys = h('div', 'keys', '', E.build); E.toast = h('div', 'toast', '', r); E.perf = h('div', 'perf', '', r);
+    // Building: pieces on the left, actions on the right, and the arena in between
+    E.build = h('div', 'build hide', '', r); const sh = (E.shelf = h('div', 'shelf', '', E.build)), m = h('div', 'money', '', sh); E.cash = h('b', '', '', m); E.cnt = h('span', '', '', m); const it = h('div', 'items', '', sh);
+    BUILD_KINDS.forEach((k, i) => {
+      const d = OBJECTS[k], x = h('button', 'item', '', it); x.setAttribute('aria-label', `${d.name}, ${d.cost}. ${d.text}`); h('img', '', '', x); h('span', '', d.name, x); h('kbd', '', String(i + 1), x); h('b', '', String(d.cost), x); x.onclick = () => { const g = this.g!; g.choose(g.item === k && !this.pulled ? null : k); }; this.items.push(x);
+      x.addEventListener('touchstart', () => { this.pulled = false; }, { passive: true }); x.addEventListener('touchmove', (e) => { const t = e.changedTouches[0], g = this.g; if (!g || g.phase !== 'build' || t.clientX < sh.getBoundingClientRect().right + 8) return; if (!this.pulled) { this.pulled = true; g.choose(k); } g.pull(t.clientX, t.clientY); }, { passive: true });
+    });
+    E.about = h('p', 'about', '', sh); const ac = h('div', 'acts', '', E.build), act = (id: string, t: string, f: () => void, cls = 'go alt') => { const b = h('button', cls, t, ac); b.onclick = f; E[id] = b; };
+    act('bKit', 'Loadout', () => this.onLoad()); act('bReady', 'Ready', () => this.g?.link.send({ t: 'ready' }), 'go'); E.keys = h('div', 'keys', '', ac); act('bTurn', 'Rotate', () => this.g?.turn()); act('bDrop', 'Remove', () => this.g?.remove()); act('bPlace', 'Place', () => this.g?.place(), 'go');
+    E.tip = h('div', 'tip hide', '', E.build); E.cur = h('div', 'cur hide', '', E.build); E.toast = h('div', 'toast', '', r); E.perf = h('div', 'perf', '', r);
     this.touch = h('div', 'touch hide', '', r); this.knob = h('div', 'knob rest', '', this.touch); h('i', '', '', this.knob); this.buttons();
   }
-  private g: Game | null = null;
+  /** Is the pointer over a panel instead of the arena? */
+  get over() { const i = this.input; return !i.touch && [this.e.shelf, ...this.e.build.querySelectorAll('.acts > *')].some((q) => { const b = q.getBoundingClientRect(); return i.cx >= b.left && i.cx <= b.right && i.cy >= b.top && i.cy <= b.bottom; }); }
+  /** How much of each screen edge the build panels cover. */
+  inset() { const a = this.e.shelf.getBoundingClientRect(), b = this.e.bKit.parentElement!.getBoundingClientRect(), t = this.root.querySelector('.top')!.getBoundingClientRect(); return { l: a.right + 6, r: innerWidth - b.left + 6, t: Math.max(t.bottom, this.root.querySelector('.coach:not(.hide)')?.getBoundingClientRect().bottom ?? 0) + 4, b: 8 }; }
+  private pulled = false; private aim: HTMLElement | null = null; private g: Game | null = null;
   private buttons() {
     const b = (id: string, label: string, size: number, right: number, bottom: number, a: Parameters<Input['button']>[1], mode: 'hold' | 'tap' | 'toggle' = 'hold') => { const e = h('div', `tb ${id}`, label, this.touch); e.style.cssText = `width:${size}px;height:${size}px;${right >= 0 ? `right:calc(${right}px + env(safe-area-inset-right))` : `left:calc(${-right}px + env(safe-area-inset-left))`};bottom:${bottom}px`; if (a) this.input.button(e, a, mode); this.tb[id] = e; return e; };
     b('fire', 'Fire', 84, 74, 62, 'fire'); b('jump', 'Jump', 62, 12, 20, 'jump'); b('crouch', 'Crouch', 58, 84, 4, 'crouch'); b('leanL', 'Lean left', 58, -14, 200, 'leanL', 'toggle'); b('leanR', 'Lean right', 58, -84, 200, 'leanR', 'toggle'); b('alt', 'Aim', 54, 14, 92, 'alt', 'toggle'); b('reload', 'Reload', 50, 166, 40, 'reload', 'tap'); b('swap', 'Swap', 50, 170, 98, null as never);
     b('g1', '', 58, 120, 158, 'g1'); b('g2', '', 58, 54, 164, 'g2'); b('ability', '', 62, 4, 222, 'ability'); b('ult', '', 60, 72, 228, 'ult');
     this.tap(this.tb.swap, () => { const g = this.g; if (g?.me) this.input.slot = g.me.slot === 0 ? 1 : 0; });
-    b('place', 'Place', 84, 30, 84, null as never); b('turnb', 'Rotate', 58, 122, 100, null as never); b('sell', 'Remove', 58, 40, 178, null as never); b('kitb', 'Loadout', 60, -14, 200, null as never); b('readyb', 'Ready', 60, -86, 200, null as never);
-    this.tap(this.tb.place, () => this.g?.place()); this.tap(this.tb.turnb, () => { if (this.g) this.g.rot++; }); this.tap(this.tb.sell, () => this.g?.remove()); this.tap(this.tb.kitb, () => this.onLoad()); this.tap(this.tb.readyb, () => this.g?.link.send({ t: 'ready' }));
     const p = h('div', 'tb', 'Menu', this.touch); p.style.cssText = 'width:46px;height:46px;top:6px;left:calc(10px + env(safe-area-inset-left));font-size:12px'; this.tap(p, () => this.onPause());
   }
   private tap(e: HTMLElement, f: () => void) { e.addEventListener('touchstart', (ev) => { ev.preventDefault(); ev.stopPropagation(); e.classList.add('on'); f(); }, { passive: false }); e.addEventListener('touchend', () => e.classList.remove('on')); }
-  begin(g: Game) { this.g = g; this.root.classList.remove('hide'); this.e.banner.classList.add('hide'); this.seats(g); this.item(g); this.onBegin(); }
+  begin(g: Game) { this.g = g; this.root.classList.remove('hide'); this.e.banner.classList.add('hide'); BUILD_KINDS.forEach((k, i) => { (this.items[i].firstChild as HTMLImageElement).src = g.pictures.get(k) ?? ''; }); this.seats(g); this.item(g); this.onBegin(); }
   end() { this.root.classList.add('hide'); this.g = null; for (const n of this.nums) n.el.remove(); this.nums = []; }
   wait(s: string) { this.onWait(s); } fail(s: string) { this.onFail(s); }
   seats(g: Game) {
     const a = g.seats[g.you], b = g.seats[1 - g.you], E = this.e; if (!a) return; set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : b?.touch ? 'Touch' : ''); set(E.cash, String(a.budget)); this.item(g);
     if (g.phase === 'done') this.onDone(g);
   }
-  item(g: Game) { const m = g.seats[g.you]?.budget ?? 0; this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', OBJECTS[k].cost > m); }); }
+  item(g: Game) { this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', !!g.cannot(k)); }); }
   phase(g: Game) {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
-    for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
+    for (const [key, t] of [['Click', 'place or move'], [`${keyName(k.turn)} or wheel`, 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { const l = h('div', '', '', E.keys); h('kbd', '', key, l); l.append(` ${t}`); }
     if (b) this.onBuild();
     if (b) this.banner(g.ot ? 'Overtime' : `Round ${g.round}`, g.ot ? 'The arena is empty again. Build for the last round' : 'Build your side of the arena', g.ot ? 3 : 1.8); if (g.phase === 'count') this.banner(`Round ${g.round}`, g.ot ? 'Overtime. Winner takes the match' : `First to ${Math.ceil(g.rounds / 2)}`, 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
-    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['leanL', 'leanR']) this.tb[id].classList.toggle('hide', b || !MOVE.lean); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
+    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['leanL', 'leanR']) this.tb[id].classList.toggle('hide', b || !MOVE.lean); this.knob.classList.toggle('hide', b);
   }
   private when(g: Game) { const n = g.buildIn(); return n === null ? 'Overtime' : `Next build: round ${g.round + n + 1}`; }
   /** A round banner is on screen, so tips wait. */
@@ -82,16 +90,23 @@ export class Hud {
     const ab = CHARACTERS[p.char].ability; const S = (i: number, name: string, key: string, n: number, cd: number, max: number, b: string) => { const e = this.slots[i], c = e.children as unknown as HTMLElement[]; set(c[0], name); set(c[1], key); set(c[2], n > 0 && cd <= 0 ? String(n) : cd > 0 ? String(Math.ceil(cd)) : '0'); c[3].style.height = cd > 0 ? `${clamp(cd / max, 0, 1) * 100}%` : '0'; e.classList.toggle('off', n <= 0); if (t) { const q = this.tb[b]; const s = `${name}|${n}|${Math.ceil(cd)}`; if (q.dataset.s !== s) { q.dataset.s = s; q.replaceChildren(name); h('small', '', cd > 0 ? `${Math.ceil(cd)}s` : String(n), q); q.classList.toggle('off', n <= 0); } } };
     S(0, ab.name, keyName(this.s.binds.ability), p.abN, p.abN ? 0 : p.abCd, ab.cooldown, 'ability'); for (let i = 0; i < 2; i++) { const d = GADGETS[p.gad[i]]; S(i + 1, d.name, keyName(this.s.binds[i ? 'g2' : 'g1']), p.gadN[i], p.gadCd[i], d.cooldown, i ? 'g2' : 'g1'); } { const u = CHARACTERS[p.char].ultimate, on = p.ultT > 0, full = p.ult >= RULES.ultRounds, txt = on ? `${Math.ceil(p.ultT)}s` : full ? 'Ready' : `${p.ult}/${RULES.ultRounds}`; S(3, u.name, keyName(this.s.binds.ult), full || on ? 1 : 0, 0, 1, 'ult'); set(this.slots[3].children[2] as HTMLElement, txt); this.slots[3].classList.toggle('full', full); if (t) { const m = this.tb.ult.querySelector('small'); if (m) set(m as HTMLElement, txt); } }
     if (t) { this.tb.alt.classList.toggle('hide', !w.zoom || g.phase === 'build'); if (!w.zoom && this.lastWeapon) this.tb.alt.classList.remove('on'); }
-    if (g.phase === 'build') { const n = g.count(); set(E.cnt, `budget left, ${n} of ${g.seats[g.you]?.cap ?? RULES.maxObjects} placed`); set(E.why, g.ghostWhy); }
+    this.root.classList.toggle('above', g.high > 0); if (g.phase === 'build') this.board(g, t);
     // The crosshair opens as wide as the real shot cone, so it never lies about accuracy
     const sc = w.sight === 'tube' && p.scope >= 0.85, hip = w.id === 'longrifle', dot = w.sight === 'dot' && p.scope >= 0.6, iron = !w.sight && w.aimMove !== undefined && p.scope >= 0.6; E.scope.classList.toggle('hide', !sc || !p.alive); const c = this.s.cross, px = (r: number) => (Math.tan(r) / Math.tan((g.cam.fov * Math.PI) / 360)) * (H / 2), sp = Math.hypot(p.vx, p.vz);
     const full = px(currentSpread(p)), rest = px(spreadOf(w, 0, true, p.duck, 0, p.scope)), noBloom = px(spreadOf(w, sp, p.ground, p.duck, 0, p.scope)), want = hip || dot ? 0 : (w.pellets > 1 || w.aimMove !== undefined ? rest : 0) + (c.move ? noBloom - rest : 0) + (c.fire ? full - noBloom : 0); this.xgap += (want - this.xgap) * Math.min(1, dt * 30);
-    const dpr = Math.min(3, devicePixelRatio || 1), vis = p.alive && g.phase !== 'build' && !sc && !iron, key = `${vis}|${Math.round(this.xgap * 4)}|${dpr}|${p.sprint}|${hip}|${dot}|${JSON.stringify(c)}`;
+    const dpr = Math.min(3, devicePixelRatio || 1), vis = p.alive && g.high === 0 && !sc && !iron, key = `${vis}|${Math.round(this.xgap * 4)}|${dpr}|${p.sprint}|${hip}|${dot}|${JSON.stringify(c)}`;
     if (key !== this.xk) { this.xk = key; const v = E.cross as HTMLCanvasElement; if (v.width !== 480 * dpr) v.width = v.height = 480 * dpr; this.cg.clearRect(0, 0, v.width, v.height); if (vis) drawCross(this.cg, dot ? { ...c, len: 0, dot: 4, color: '#ff4a34', opacity: 1 } : hip ? { ...c, len: 0, dot: Math.max(2, c.dot) } : p.sprint ? { ...c, opacity: c.opacity * 0.5 } : c, v.width / 2, v.height / 2, Math.min(200, Math.max(0, this.xgap)), dpr); }
     this.hm -= dt; E.hitm.style.opacity = this.hm > 0 ? '1' : '0'; E.hitm.style.transform = `scale(${1 + Math.max(0, this.hm) * 1.6})`; this.vigT *= Math.exp(-dt * 3); E.vig.style.opacity = String(Math.min(0.9, this.vigT) + (p.alive && p.hp < 30 ? 0.22 : 0));
     this.arcs = this.arcs.filter((a) => { a.t += dt; if (a.t > 1.1) { a.el.remove(); return false; } a.el.style.transform = `rotate(${(-wrap(a.a - this.input.yaw) * 180) / Math.PI}deg)`; a.el.style.opacity = String(1 - a.t / 1.1); return true; });
     const v = new T.Vector3(); this.nums = this.nums.filter((n) => { n.t += dt; if (n.t > 0.85) { n.el.remove(); return false; } v.copy(n.p).project(g.cam); const vis = v.z < 1; n.el.style.cssText = `left:${(v.x * 0.5 + 0.5) * W}px;top:${(-v.y * 0.5 + 0.5) * H - n.t * 44}px;opacity:${vis ? 1 - n.t * n.t : 0}`; return true; });
     if ((this.toastT -= dt) <= 0) E.toast.style.opacity = '0'; if ((this.bannerT -= dt) <= 0) E.banner.classList.add('hide'); set(E.perf, this.s.fps ? `${Math.round(g.fps)} fps${g.link.local ? '' : `  ${Math.round(g.ping)} ms`}` : '');
     if (t) { const s = this.input.stickView, k = this.knob; k.classList.toggle('rest', s.id < 0); k.style.left = `${s.id < 0 ? 110 : s.x}px`; k.style.top = `${s.id < 0 ? H - 100 : s.y}px`; (k.firstChild as HTMLElement).style.transform = `translate(calc(-50% + ${s.dx * 40}px),calc(-50% + ${s.dy * 40}px))`; }
+  }
+  private board(g: Game, touch: boolean) {
+    const E = this.e, me = g.seats[g.you], i = this.input, cap = me?.cap ?? RULES.maxObjects; set(E.cash, String(Math.max(0, me?.budget ?? 0))); set(E.cnt, `left  ·  ${g.count()} of ${cap} placed`); set(E.bReady, me?.ready ? 'Not ready' : 'Ready');
+    const hit = !touch && i.locked ? (document.elementsFromPoint(i.cx, i.cy).map((q) => q.closest('button')).find(Boolean) ?? null) : null; if (hit !== this.aim) { this.aim?.classList.remove('aim'); (this.aim = hit)?.classList.add('aim'); }
+    const at = this.items.findIndex((e) => e === hit || (!touch && !i.locked && e.matches(':hover'))), k = at >= 0 ? BUILD_KINDS[at] : g.hover ? g.objects.get(g.hover)?.kind : g.item; set(E.about, k ? OBJECTS[k].text : touch ? 'Drag a piece into the arena, or tap one of yours to move it. Two fingers zoom.' : 'Pick a piece, or click one of yours to move it.');
+    E.cur.classList.toggle('hide', touch || !i.locked); E.cur.style.transform = `translate(${i.cx}px,${i.cy}px)`; const held = !!g.item && !!g.spot; for (const b of [E.bTurn, E.bDrop, E.bPlace]) b.classList.toggle('hide', !touch || !g.item); E.bPlace.classList.toggle('off', !g.ghostOk);
+    const o = g.hover ? g.objects.get(g.hover) : null, text = o ? 'Click to move, right-click to remove' : held && !this.over ? g.ghostWhy : '', p = o ?? g.spot; E.tip.classList.toggle('hide', !text || !p); if (text && p) { set(E.tip, text); const q = g.board.screen(p.x, 0, p.z, innerWidth, innerHeight); E.tip.style.transform = `translate(calc(${q.x}px - 50%),${q.y + 38}px)`; E.tip.classList.toggle('bad', !o); }
   }
 }

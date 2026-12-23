@@ -133,7 +133,7 @@ export class Drill extends Match {
     if (a) { this.foeSpot = a; this.back = 0; this.revive(f, a); } else f.ps.alive = false;
   }
   piece(owner: 0 | 1, kind: ObjKind, x: number, z: number, rot = 6) {
-    const d = OBJECTS[kind], o: Placed = { id: 0, kind, owner, x, y: 0, z, rot, hp: d.hp, max: d.hp, glass: false, until: 0, phase: 0 };
+    const d = OBJECTS[kind], o: Placed = { id: 0, kind, owner, x, y: 0, z, rot, hp: d.hp, max: d.hp, until: 0, phase: 0 };
     this.addObject(o); return o.id;
   }
   /** A rival's gadget, already in place. */

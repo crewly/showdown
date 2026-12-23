@@ -39,7 +39,7 @@ m.begin();
 const fit = { primary: ['dot', 'comp'] as [OpticId, BarrelId], side: STOCK };
 m.message(a, { t: 'load', l: { ...DEFAULT_LOADOUT, fit } });
 assert.deepEqual(a.ps.fits[0], fit.primary); assert.deepEqual(m.rival(b)?.fit, fit.primary);
-for (let i = 0; i < 64 * 34; i++) m.step();
+for (let i = 0; i < 64 * 37; i++) m.step();
 assert.equal(m.phase, 'live'); assert.deepEqual(a.ps.fits[0], fit.primary, 'kept into the round');
 m.message(a, { t: 'load', l: DEFAULT_LOADOUT }); assert.deepEqual(a.ps.fits[0], fit.primary, 'no swapping mid-fight');
 console.log(`attachments ok: ${parts} parts checked`);

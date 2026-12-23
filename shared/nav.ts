@@ -15,6 +15,7 @@ export class Nav {
   version = 0;
   start: number[] = []; crit: number[] = [];
   baseDist = 0; // shortest walk between the spawns on the empty map
+  private walk: Float32Array; // floor heights that can be walked to on the empty map; -1 for none
   private lost: Uint8Array; // cells that are not connected even on the empty map
   private seen: Int32Array; private dist: Int32Array; private queue: Int32Array; private stamp = 0;
 
@@ -23,7 +24,7 @@ export class Nav {
     this.ox = -map.hx + CELL / 2; this.oz = -map.hz + CELL / 2;
     this.count = this.nx * this.nz * LAYERS;
     this.y = new Float32Array(this.count); this.ok = new Uint8Array(this.count);
-    this.lost = new Uint8Array(this.count);
+    this.lost = new Uint8Array(this.count); this.walk = new Float32Array(this.count).fill(-1);
     this.seen = new Int32Array(this.count); this.dist = new Int32Array(this.count); this.queue = new Int32Array(this.count);
     for (let i = 0; i < this.nx * this.nz; i++) this.compute(i, []);
     this.start = map.spawns.map((s) => this.nearest(s.x, 0, s.z));
@@ -31,6 +32,7 @@ export class Nav {
     this.flood(this.start[0], TIGHT, true);
     for (let i = 0; i < this.count; i++) if (this.ok[i] && this.seen[i] !== this.stamp) this.lost[i] = 1;
     this.flood(this.start[0], WIDE, false);
+    for (let i = 0; i < this.count; i++) if (this.seen[i] === this.stamp) this.walk[i] = this.y[i];
     this.baseDist = this.seen[this.start[1]] === this.stamp ? this.dist[this.start[1]] : 0;
   }
 
@@ -81,6 +83,12 @@ export class Nav {
     const j0 = Math.max(0, Math.ceil((z0 - p - this.oz) / CELL)), j1 = Math.min(this.nz - 1, Math.floor((z1 + p - this.oz) / CELL));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) out.push(j * this.nx + i);
     return out;
+  }
+  /** Is this height a floor people walk on around here, and not the top of a wall or a roof? */
+  isFloor(x: number, y: number, z: number, reach = 3): boolean {
+    const i0 = Math.round((x - this.ox) / CELL), j0 = Math.round((z - this.oz) / CELL);
+    for (let j = Math.max(0, j0 - reach); j <= Math.min(this.nz - 1, j0 + reach); j++) for (let i = Math.max(0, i0 - reach); i <= Math.min(this.nx - 1, i0 + reach); i++) for (let k = 0; k < LAYERS; k++) { const w = this.walk[(j * this.nx + i) * LAYERS + k]; if (w >= 0 && Math.abs(w - y) < 1.5) return true; }
+    return false;
   }
   /** Call after placed objects changed near these brushes. */
   refresh(bs: Brush[]) { for (const c of this.cellsAround(bs)) this.compute(c, []); this.version++; }

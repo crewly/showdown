@@ -18,7 +18,7 @@ const speed = (p: PState) => Math.hypot(p.vx, p.vz);
 let seq = 0;
 const go = (p: PState, e: StepEnv, secs: number, f: number | ((i: number) => number), yaw = 0) => { const all: StepOut[] = []; for (let i = 0; i < Math.round(secs / DT); i++) { const o = newOut(); stepPlayer(p, { s: ++seq, b: typeof f === 'number' ? f : f(i), y: yaw, p: 0, v: 0, w: -1 }, e, o); for (let j = 0; j < o.shots; j++) applyKick(p, seq); all.push(o); } return all; };
 const test = (name: string, f: () => void) => { f(); console.log(`ok   ${name}`); };
-const obj = (kind: ObjKind, x: number, z: number, rot = 0) => brushesFor({ id: 7, kind, owner: 0, x, y: 0, z, rot, hp: 9, max: 9, glass: false, until: 0, phase: 0 });
+const obj = (kind: ObjKind, x: number, z: number, rot = 0) => brushesFor({ id: 7, kind, owner: 0, x, y: 0, z, rot, hp: 9, max: 9, until: 0, phase: 0 });
 
 test('you get going fast, stop fast, and sprint only forwards', () => {
   const p = who(), e = env(flat()), top = MOVE.maxSpeed * WEAPONS.carbine.speed; let t = 0; while (speed(p) < top * 0.97) { go(p, e, DT, B.FWD); t++; } assert.ok(t * DT < 0.35, `${t * DT} s to full speed`);
