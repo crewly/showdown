@@ -91,6 +91,10 @@ test('a fuel drum hurts in the open, not behind cover, and never kills a healthy
   a.ps.x = -500; a.ps.z = 200; b.ps.x = 0; b.ps.z = 0; const go = () => { const before = b.ps.hp; for (const o of [...m.objects.values()]) if (o.kind === 'drum') m.hurtObject(o.id, 999, a); for (let i = 0; i < 40; i++) m.step(); return before - b.ps.hp; };
   put('drum', 0, 50); put('drum', 0, -50); put('drum', -40, 40); const hurt = go(); assert.ok(hurt >= 25 && hurt <= DRUM.damage, `took ${hurt}`); assert.equal([...m.objects.values()].length, 0);
   b.ps.x = 0; b.ps.y = 0.05; b.ps.z = 0; b.ps.vx = b.ps.vy = b.ps.vz = 0; for (let i = 0; i < 64; i++) m.step(); b.ps.x = 0; b.ps.z = 0; put('barrier', 0, 30); put('drum', 0, 62); const safe = go(); assert.ok(safe === 0 || safe < hurt, `behind cover ${safe}`);
+  // Whoever built it takes half: the same drum between both players, at the same distance
+  for (const o of [...m.objects.values()]) m.removeObject(o.id, false); for (let i = 0; i < 80; i++) m.step();
+  for (const s of m.seats) { Object.assign(s.ps, { x: s.id ? 50 : -50, y: 0.05, z: 0, vx: 0, vy: 0, vz: 0, hp: 100 }); } put('drum', 0, 0); go();
+  const mine = 100 - a.ps.hp, theirs = 100 - b.ps.hp; assert.ok(theirs > 20 && Math.abs(mine - theirs / 2) < 1.5, `builder took ${mine}, rival ${theirs}`);
 });
 test('sending commands faster than real time gains nothing', () => {
   const m = live('kiln'); m.left = 0; m.step(); m.left = 0; m.step(); const [a, b] = m.seats; let sa = 0, sb = 0; a.ps.z = b.ps.z = 0; a.ps.x = -700; b.ps.x = 700; const x0 = a.ps.x, x1 = b.ps.x;

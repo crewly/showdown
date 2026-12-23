@@ -175,7 +175,7 @@ export class Match {
       const k = 1 - l / DRUM.radius;
       s.burnt = this.tick + DRUM.again * TICK;
       p.vx += ((to.x - at.x) / (l || 1)) * 380 * k; p.vz += ((to.z - at.z) / (l || 1)) * 380 * k; p.vy += 160 * k; p.ground = false;
-      this.damage(s, by, DRUM.damage * Math.min(1, k * 1.6), 'drum', false, at.x, at.y, at.z);
+      this.damage(s, by, DRUM.damage * Math.min(1, k * 1.6) * (s.id === o.owner ? DRUM.own : 1), 'drum', false, at.x, at.y, at.z);
     }
     for (const q of [...this.objects.values()]) { const l = Math.hypot(q.x - at.x, q.y + OBJECTS[q.kind].h / 2 - at.y, q.z - at.z); if (l < DRUM.radius) this.hurtObject(q.id, DRUM.objects * (1 - l / DRUM.radius), by); }
     this.fx('boom', o.owner, at.x, at.y, at.z); this.noise(at.x, at.y, at.z, 3000, by?.id ?? o.owner);
