@@ -56,7 +56,7 @@ const quiet: Lesson = {
 // ---------- building ----------
 const mine = (d: Drill) => [...d.objects.values()].filter((o) => o.owner === 0);
 const build: Lesson = {
-  id: 'build', name: 'Build your side', line: 'Put up cover before a round, seen from above.', map: 'kiln', from: { x: -730, z: 0, yaw: EAST }, build: true,
+  id: 'build', name: 'Build your side', line: 'Put up cover before a round, seen from above.', map: 'kiln', from: { x: -520, z: 0, yaw: EAST }, build: true,
   steps: [
     { say: 'Pick a piece, then click the floor of your half to place it.', touch: 'Drag a piece onto your half, then tap {place}.', why: 'Hatched floor has to stay open, so nobody gets walled in.', done: (d) => mine(d).length > 0 },
     { say: 'Place another one, turned with {turn} or the mouse wheel.', touch: 'Drag out another, tap {turn}, then {place}.', done: (d) => { const l = mine(d); return l.some((o) => (o.rot - l[0].rot) % 12 !== 0); } },
