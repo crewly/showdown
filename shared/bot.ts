@@ -6,9 +6,9 @@ import type { GadgetId } from './gadgets.ts';
 import type { Brain, Match, Seat } from './match.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
-import { OBJECTS, type ObjKind } from './objects.ts';
+import { DRUM, OBJECTS, type ObjKind } from './objects.ts';
 import { checkPlacement } from './placement.ts';
-import { B, currentSpread, eyeOf, weaponOf, type Cmd } from './player.ts';
+import { B, currentSpread, eyeOf, weaponOf, type Cmd, type PState } from './player.ts';
 import type { Loadout } from './protocol.ts';
 import { DISC, type WeaponId } from './weapons.ts';
 import { FITS, STOCK, type Fit } from './attachments.ts';
@@ -85,7 +85,7 @@ export class Bot implements Brain {
     const foe = m.foe(me)?.load.primary;
     if (this.skill.sense > 0.5 && m.round > 1) { if (foe === 'longrifle') pool.push('smg', 'shotgun'); if (foe === 'shotgun') pool.push('carbine', 'longrifle', 'carbine'); }
     const gads: GadgetId[] = ['smoke', 'wall', 'breach', 'decoy', 'sensor', 'beacon', 'gravity', 'scanner', 'phase', 'pad'];
-    const weight: Record<GadgetId, number> = { smoke: 3, wall: 3, breach: m.objects.size > 5 ? 3 : 1.5, decoy: 2, sensor: 2, beacon: 1.2, gravity: 0.6, scanner: 0.7, phase: m.objects.size > 5 ? 1.5 : 0.4, pad: 0.4 };
+    const weight: Record<GadgetId, number> = { smoke: 3, wall: 3, breach: m.objects.size > 4 ? 3 : 1.5, decoy: 2, sensor: 2, beacon: 1.2, gravity: 0.6, scanner: 0.7, phase: m.objects.size > 4 ? 1.5 : 0.4, pad: 0.4 };
     const take = (): GadgetId => { let t = 0; for (const g of gads) t += weight[g]; let x = this.rand() * t; for (const g of gads) if ((x -= weight[g]) <= 0) { gads.splice(gads.indexOf(g), 1); return g; } return gads.pop()!; };
     const primary = pool[Math.floor(this.rand() * pool.length)];
     const side: WeaponId = primary === 'longrifle' ? (this.rand() < 0.6 ? 'autopistol' : 'pistol') : primary === 'shotgun' ? (this.rand() < 0.6 ? 'revolver' : 'pistol') : (['revolver', 'pistol', 'autopistol'] as WeaponId[])[Math.floor(this.rand() * 3)];
@@ -100,48 +100,68 @@ export class Bot implements Brain {
   }
 
   // ---------- building ----------
-  /** Picks spots that give cover beside routes in its own half, turned to face the rival. */
+  /** Tries many spots in its own half for each piece and keeps the one where that piece does its job best. */
   private planBuild(m: Match, me: Seat) {
-    this.plan = [];
-    const nav = m.nav, foeSpawn = m.map.spawns[1 - me.id], sg = me.id ? 1 : -1, sniper = me.load.primary === 'longrifle';
+    this.plan = []; this.pressT = this.r(1.2, 2.4);
+    const nav = m.nav, foe = m.map.spawns[1 - me.id], sg = me.id ? 1 : -1, z0 = m.map.zone, primary = me.load.primary, mine = [...m.objects.values()].filter((o) => o.owner === me.id);
+    // After losing with a layout, take part of it back and try something else
+    if (this.lostRounds > 0) for (const o of mine.splice(0, 2)) m.message(me, { t: 'sell', id: o.id });
     let money = me.budget, room = m.cap(me) - m.countOf(me.id);
-    const menu: [ObjKind, number][] = [['barrier', 3], ['crate', 2.5], ['sandbag', 1.5], ['wall', 2], ['window', sniper ? 2 : 0.8], ['pillar', 1], ['fence', 0.6]];
-    for (let t = 0; t < 60 && room > 0 && money >= 50 && this.plan.length < 6; t++) {
-      const x = sg * this.r(60, m.map.hx * 0.72), z = this.r(-m.map.hz + 60, m.map.hz - 60), n = nav.nearest(x, 0, z);
-      if (n < 0) continue;
-      let sum = 0; for (const [, w] of menu) sum += w;
-      let pick = this.rand() * sum, kind: ObjKind = 'crate';
-      for (const [k, w] of menu) if ((pick -= w) <= 0) { kind = k; break; }
-      if (OBJECTS[kind].cost > money || this.plan.some((p) => dist2(p.x, p.z, x, z) < 120)) continue;
-      const rot = Math.round(yawTo(foeSpawn.x - x, foeSpawn.z * 0.3 - z) / (15 * DEG)) + Math.floor(this.r(-1, 2));
-      this.plan.push({ kind, x: nav.cx(n), z: nav.cz(n), rot, node: n, tries: 0 });
+    const menu: [ObjKind, number][] = [['barrier', 2.5], ['wall', 2.5], ['slit', primary === 'longrifle' || primary === 'carbine' ? 3 : 1], ['bars', 1], ['steps', primary === 'longrifle' ? 1.2 : 0.5], ['drum', 1.2]];
+    const have = (k: ObjKind) => this.plan.filter((p) => p.kind === k).length + mine.filter((o) => o.kind === k).length;
+    for (let t = 0; t < 14 && room > 0; t++) {
+      const can = menu.filter(([k]) => OBJECTS[k].cost <= money && have(k) < (OBJECTS[k].most ?? 2));
+      if (!can.length) break;
+      let pick = this.rand() * can.reduce((q, [, w]) => q + w, 0), kind = can[0][0];
+      for (const [k, w] of can) if ((pick -= w) <= 0) { kind = k; break; }
+      let best = -1, bs = -1e9;
+      for (let i = 0; i < 6 + 16 * this.skill.sense; i++) {
+        const n = nav.nearest(sg * this.r(50, m.map.hx * 0.72), 0, this.r(-m.map.hz + 50, m.map.hz - 50));
+        if (n < 0) continue;
+        const x = nav.cx(n), z = nav.cz(n), y = nav.y[n], d = dist2(x, z, z0.x, z0.z);
+        if ([...this.plan, ...mine].some((p) => dist2(p.x, p.z, x, z) < 130)) continue;
+        const open = m.world.sees({ x, y: y + 60, z }, { x: z0.x, y: z0.y + 50, z: z0.z }), lane = Math.min(...nav.crit.map((c) => dist2(x, z, nav.cx(c), nav.cz(c))));
+        const s = this.r(0, 60) + (kind === 'slit' || kind === 'steps' ? (open ? 200 : 0) - Math.abs(d - 420) * 0.4
+          : kind === 'barrier' ? (open ? 90 : 0) - Math.abs(d - 260) * 0.3
+          : kind === 'wall' ? (open ? 120 : 0) - Math.abs(d - 350) * 0.2 - lane * 0.2
+          : -lane * 0.5 - Math.abs(d - 300) * 0.2); // bars and drums belong where people pass
+        if (s > bs) { bs = s; best = n; }
+      }
+      if (best < 0) continue;
+      const x = nav.cx(best), z = nav.cz(best), rot = Math.round(yawTo(foe.x * 0.3 - x, foe.z * 0.3 - z) / (15 * DEG) / 3) * 3;
+      this.plan.push({ kind, x, z, rot, node: best, tries: 0 });
       money -= OBJECTS[kind].cost; room--;
     }
-    // Walk past them in a sensible order
-    this.plan.sort((a, b) => sg * (b.x - a.x));
   }
-  private build(m: Match, me: Seat): number {
-    const p = me.ps, job = this.plan[0];
-    if (!job) { if (!me.ready && m.left < RULES.buildTime - 4) m.message(me, { t: 'ready' }); return this.walk(m, me, m.nav.start[me.id], 0); }
-    const y = m.nav.y[job.node], d = dist2(p.x, p.z, job.x, job.z);
-    if (d < 190 && d > 50 && Math.abs(p.y - y) < 100) {
-      this.look(yawTo(job.x - p.x, job.z - p.z), pitchTo(job.x - p.x, y - eyeOf(p), job.z - p.z), 0.6);
-      this.pressT -= DT;
-      if (this.pressT <= 0) {
-        this.pressT = this.r(0.3, 0.7) * (1.6 - this.skill.sense * 0.6);
-        // Try a few spots by eye, the way a player slides the preview around until it turns green
-        let done = false; const ctx = m.placeCtx(me, true);
-        for (let i = 0; i < 7 && !done; i++) {
-          const w = i * 11, x = job.x + this.r(-w, w), z = job.z + this.r(-w, w), rot = job.rot + (i > 2 ? Math.floor(this.r(-2, 3)) : 0);
-          if (checkPlacement({ kind: job.kind, x, y, z, rot }, ctx).ok) done = m.place(me, job.kind, x, y, z, rot);
-        }
-        if (done || ++job.tries > 1) this.plan.shift();
-      }
-      return 0;
+  /** Places one planned piece at a time, at about the pace of a person with a mouse. */
+  private build(m: Match, me: Seat) {
+    const job = this.plan[0];
+    if (!job) { if (!me.ready && m.left < RULES.buildTime - 4) m.message(me, { t: 'ready' }); return; }
+    if ((this.pressT -= DT) > 0) return;
+    this.pressT = this.r(0.8, 1.9) * (1.6 - this.skill.sense * 0.6);
+    let done = false; const ctx = m.placeCtx(me, true);
+    for (let i = 0; i < 8 && !done; i++) {
+      const w = i * 12, x = job.x + this.r(-w, w), z = job.z + this.r(-w, w), rot = job.rot + (i > 2 ? 3 * Math.floor(this.r(-1, 2)) : 0);
+      if (checkPlacement({ kind: job.kind, x, y: 0, z, rot }, ctx).ok) done = m.place(me, job.kind, x, 0, z, rot);
     }
-    if (d <= 50) return B.BACK | (this.now % 1 < 0.5 ? B.LEFT : B.RIGHT);
-    if ((job.tries += DT * 0.4) > 5) { this.plan.shift(); return 0; }
-    return this.walk(m, me, job.node, 0) | B.SPRINT;
+    if (done || ++job.tries > 1) this.plan.shift();
+  }
+  /** A place to wait behind one of its own gun slits or barriers. */
+  private nest(m: Match, me: Seat): number {
+    const sg = me.id ? 1 : -1, own = [...m.objects.values()].filter((o) => o.owner === me.id && (o.kind === 'slit' || o.kind === 'barrier'));
+    for (const o of own.sort((a, b) => (a.kind === 'slit' ? 0 : 1) - (b.kind === 'slit' ? 0 : 1))) {
+      const a = o.rot * 15 * DEG, nx = Math.sin(a), nz = Math.cos(a), k = nx * sg >= 0 ? 1 : -1, n = m.nav.nearest(o.x + nx * k * 38, o.y, o.z + nz * k * 38, 1);
+      if (n >= 0 && Math.abs(m.nav.y[n] - o.y) < 5) return n;
+    }
+    return -1;
+  }
+  /** A drum the rival is standing too close to, and that this bot is not. */
+  private drumBy(m: Match, p: PState, eye: V3, k: { x: number; z: number }) {
+    for (const o of m.objects.values()) if (o.kind === 'drum' && !o.phase && dist2(o.x, o.z, k.x, k.z) < DRUM.radius * 0.6 && dist2(o.x, o.z, p.x, p.z) > DRUM.radius + 20) {
+      const at = { x: o.x, y: o.y + 24, z: o.z }, t = m.world.trace(eye.x, eye.y, eye.z, at.x, at.y, at.z, 0, 0, scratch);
+      if (t.brush?.obj === o.id) return at;
+    }
+    return null;
   }
 
   // ---------- senses ----------
@@ -238,7 +258,7 @@ export class Bot implements Brain {
       if (n < 0) continue;
       const at = { x: nav.cx(n), y: nav.y[n] + 50, z: nav.cz(n) };
       if (m.world.sees(from, at)) continue;
-      const fd = dist3(from, at), s = dist2(p.x, p.z, at.x, at.z) + (fd < 150 ? 200 : 0) + this.r(0, 40);
+      const fd = dist3(from, at), s = dist2(p.x, p.z, at.x, at.z) + (fd < 150 ? 200 : 0) + this.r(0, 40) + ([...m.objects.values()].some((o) => o.kind === 'drum' && dist2(o.x, o.z, at.x, at.z) < 120) ? 250 : 0);
       if (s < bs) { bs = s; best = n; }
     }
     return best;
@@ -250,7 +270,7 @@ export class Bot implements Brain {
     this.now += DT; this.seq++;
     const p = me.ps, w = weaponOf(p);
     let b = 0; this.slotWish = p.slot;
-    if (m.phase === 'build') b = this.build(m, me);
+    if (m.phase === 'build') this.build(m, me);
     else if (m.phase === 'live' && p.alive) b = this.fightRound(m, me, foe);
     else if (m.phase === 'over') b = this.now % 1.4 < 0.7 ? B.CROUCH : 0;
     if (m.phase === 'build' && this.plan.length === 0) { const l = this.ahead(m, me); this.look(l.y, l.p, 0.4); }
@@ -308,7 +328,7 @@ export class Bot implements Brain {
     if (p.reloadT <= 0 && w.mag > 0 && p.ammo[p.slot] < w.mag * (this.visible ? 0 : fresh > 2.5 ? 0.75 : 0.35) && p.reserve[p.slot] > 0 && (!this.visible || dist > 350)) b |= B.RELOAD & (this.now % 0.3 < 0.05 ? 0xffff : 0);
 
     // --- aim ---
-    let shoot = false, onTarget = 99;
+    let shoot = false, onTarget = 99; let drum: V3 | null = null;
     const seen = this.track[0];
     if (this.visible && seen) {
       // Works from what it saw a moment ago, carried forward by the speed it saw
@@ -324,6 +344,9 @@ export class Bot implements Brain {
       if (w.id === 'blade') shoot = dist < 78;
       if (w.zoom && w.id !== 'longrifle') { if (dist > (st.still ? 380 : 520)) b |= B.ALT; }
       else if (w.zoom) { if (dist > 200) b |= B.ALT; shoot = shoot && (p.scope >= 1 || dist < 90); }
+    } else if (k && fresh < 2 && sk.sense > 0.5 && w.id !== 'blade' && w.id !== 'ricochet' && p.ammo[p.slot] > 0 && (drum = this.drumBy(m, p, eye, k))) {
+      const yaw = yawTo(drum.x - p.x, drum.z - p.z), pitch = pitchTo(drum.x - p.x, drum.y - eye.y, drum.z - p.z);
+      this.look(yaw, pitch, 0.9); shoot = Math.hypot(wrap(yaw - this.yaw), pitch - this.pitch) * dist < 12;
     } else if (k && fresh < 5 && (fresh < 2.5 || dist < 500)) {
       this.look(yawTo(k.x - p.x, k.z - p.z), pitchTo(k.x - p.x, k.y + 56 - eye.y, k.z - p.z), 0.75);
       if (w.zoom && this.mood === 'hold') b |= B.ALT;
@@ -380,6 +403,7 @@ export class Bot implements Brain {
       let goal = this.goal;
       // Opening: most rounds start by taking a position and watching before moving on
       if (this.opening < 0.62 * sk.sense + 0.1 && this.mood === 'hunt' && !k && m.phase === 'live') {
+        if (this.post < 0 && this.rand() < sk.sense * 0.7) this.post = this.nest(m, me);
         if (this.post < 0) { const c = m.nav.crit, sg = me.id ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > 120 && x < m.map.hx * 0.72) this.post = n; } }
         goal = this.post; if (goal < 0 || dist2(m.nav.cx(goal), m.nav.cz(goal), p.x, p.z) < 40) { this.opening = 1; this.post = -1; this.setMood('hold', this.r(2.5, 7)); return b; }
       } else      if (this.mood === 'zone') { const z = m.map.zone; goal = nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }

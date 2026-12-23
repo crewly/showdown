@@ -7,7 +7,7 @@ import { hitBody, sphere, type Part } from './hit.ts';
 import { MAPS, worldFor, type MapDef } from './maps.ts';
 import { clamp, dirFrom, dist3, lerp, rng, type V3 } from './math.ts';
 import { Nav } from './nav.ts';
-import { brushesFor, BUILD_KINDS, OBJECTS, type ObjKind, type Placed } from './objects.ts';
+import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
@@ -23,7 +23,7 @@ export interface Seat {
   id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
   hist: { k: number; x: number; y: number; z: number; duck: number }[];
   score: number; budget: number; ready: boolean; again: boolean; online: boolean; brain: Brain | null;
-  send: (m: ServerMsg) => void; revealed: number; jammed: number; teleAt: number; placeCredit: number; spent: Map<number, number>;
+  send: (m: ServerMsg) => void; revealed: number; jammed: number; teleAt: number; placeCredit: number; burnt: number;
   stats: { shots: number; hits: number; damage: number; heads: number };
 }
 export interface Brain { think(m: Match, me: Seat, foe: Seat): Cmd; hear(x: number, y: number, z: number): void; hurt(x: number, z: number): void; phase(m: Match, me: Seat): void }
@@ -47,6 +47,7 @@ export class Match {
   map: MapDef; world: World; nav: Nav; seats: Seat[] = []; objects = new Map<number, Placed>(); ents: Ent[] = [];
   tick = 0; phase: Phase = 'wait'; left = 0; round = 0; zone: [number, number] = [0, 0]; zoneOpen = false; over = 0;
   fields: Field[] = []; rand: () => number; log: ((s: string) => void) | null = null; history: { win: number; why: string; time: number }[] = [];
+  private blasts: { at: number; o: Placed; by: Seat | null }[] = [];
   private nextId = 1; private brushes = new Map<number, Brush[]>();
 
   constructor(public opts: MatchOpts) {
@@ -60,7 +61,7 @@ export class Match {
     const s: Seat = {
       ult: 0, ultAt: 0, seen: 0, touch: false,
       id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
-      ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, spent: new Map(), stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
+      ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, burnt: 0, stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
     };
     this.seats.push(s);
     this.spawn(s);
@@ -108,6 +109,9 @@ export class Match {
   keepClear() { return this.ents.filter((e) => e.k === 'beacon' || e.k === 'pad' || e.k === 'double').map((e) => ({ x: e.x, y: e.y, z: e.z, r: 34 })); }
   countOf(id: number) { let n = 0; for (const o of this.objects.values()) if (o.owner === id && !o.until) n++; return n; }
 
+  /** What this player's standing pieces cost together. */
+  worth(id: number) { let n = 0; for (const o of this.objects.values()) if (o.owner === id) n += OBJECTS[o.kind].cost; return n; }
+
   place(s: Seat, kind: ObjKind, x: number, y: number, z: number, rot: number): boolean {
     if (this.phase !== 'build') { this.deny(s, 'Building is over'); return false; }
     if (s.placeCredit < 1) { this.deny(s, 'Slow down'); return false; }
@@ -115,19 +119,19 @@ export class Match {
     if (typeof kind !== 'string' || !BUILD_KINDS.includes(kind)) { this.deny(s, 'Invalid request'); return false; }
     if (s.budget < OBJECTS[kind].cost) { this.deny(s, 'Not enough budget'); return false; }
     if (this.countOf(s.id) >= this.cap(s)) { this.deny(s, `Limit of ${this.cap(s)} objects reached`); return false; }
+    const most = OBJECTS[kind].most;
+    if (most && [...this.objects.values()].filter((o) => o.owner === s.id && o.kind === kind).length >= most) { this.deny(s, `Only ${most} of these`); return false; }
     const r = checkPlacement({ kind, x, y, z, rot }, this.placeCtx(s, true));
     if (!r.ok) { this.deny(s, r.why); return false; }
     s.budget -= OBJECTS[kind].cost;
     this.addObject(r.obj);
-    s.spent.set(r.obj.id, OBJECTS[kind].cost);
     this.seatsChanged();
     return true;
   }
   private sell(s: Seat, id: number) {
     const o = this.objects.get(id);
     if (this.phase !== 'build' || !o || o.owner !== s.id) return;
-    s.budget += s.spent.get(id) ?? Math.floor(OBJECTS[o.kind].cost / 2);
-    s.spent.delete(id);
+    s.budget += OBJECTS[o.kind].cost;
     this.removeObject(id, false); this.seatsChanged();
   }
   private deny(s: Seat, why: string) { s.ev.push({ k: 'deny', why }); }
@@ -150,11 +154,25 @@ export class Match {
     if (!this.objects.delete(id)) return;
     this.syncObject(null, id); this.all({ k: 'objx', id, broke });
   }
-  hurtObject(id: number, dmg: number) {
+  hurtObject(id: number, dmg: number, by: Seat | null = null) {
     const o = this.objects.get(id);
     if (!o) return;
     o.hp -= dmg;
-    if (o.hp <= 0) { this.noise(o.x, o.y, o.z, 1200, -1); this.removeObject(id, true); } else this.all({ k: 'objh', id, hp: Math.round(o.hp) });
+    if (o.hp <= 0) { if (o.kind === 'drum') this.blasts.push({ at: this.tick + Math.round(DRUM.fuse * TICK), o, by }); this.removeObject(id, true); } else this.all({ k: 'objh', id, hp: Math.round(o.hp) });
+  }
+  /** A drum going up. Cover protects from it, and so does distance. Other drums in reach follow a moment later. */
+  private blast(o: Placed, by: Seat | null) {
+    const at = { x: o.x, y: o.y + 26, z: o.z };
+    for (const s of this.seats) {
+      const p = s.ps, to = { x: p.x, y: p.y + 40, z: p.z }, l = dist3(at, to);
+      if (!p.alive || l > DRUM.radius || this.tick < s.burnt || !this.world.sees(at, to)) continue;
+      const k = 1 - l / DRUM.radius;
+      s.burnt = this.tick + DRUM.again * TICK;
+      p.vx += ((to.x - at.x) / (l || 1)) * 380 * k; p.vz += ((to.z - at.z) / (l || 1)) * 380 * k; p.vy += 160 * k; p.ground = false;
+      this.damage(s, by, DRUM.damage * Math.min(1, k * 1.6), 'drum', false, at.x, at.y, at.z);
+    }
+    for (const q of [...this.objects.values()]) { const l = Math.hypot(q.x - at.x, q.y + OBJECTS[q.kind].h / 2 - at.y, q.z - at.z); if (l < DRUM.radius) this.hurtObject(q.id, DRUM.objects * (1 - l / DRUM.radius), by); }
+    this.fx('boom', o.owner, at.x, at.y, at.z); this.noise(at.x, at.y, at.z, 3000, by?.id ?? o.owner);
   }
   private clearAll() { for (const id of [...this.objects.keys()]) this.removeObject(id, false); }
 
@@ -167,15 +185,17 @@ export class Match {
   private spawn(s: Seat) {
     const a = this.map.spawns[s.id];
     s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
+    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = s.burnt = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
   private startBuild(loser: number) {
     this.round++; this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0; this.world.gateOn = true;
-    for (const o of [...this.objects.values()]) if (o.until) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
+    this.blasts = [];
+    for (const o of [...this.objects.values()]) if (o.until || !OBJECTS[o.kind].build) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
+    for (const o of this.objects.values()) if (o.hp < o.max) { o.hp = o.max; this.all({ k: 'objh', id: o.id, hp: o.hp }); }
     for (const s of this.seats) {
-      s.ready = false; s.spent.clear(); s.placeCredit = 5;
-      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (s.id === loser ? RULES.loserBonus : 0);
+      s.ready = false; s.placeCredit = 5;
+      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (s.id === loser ? RULES.loserBonus : 0) - this.worth(s.id);
       this.spawn(s);
     }
     this.setPhase('build', RULES.buildTime); this.seatsChanged();
@@ -183,7 +203,7 @@ export class Match {
   private startLive() {
     this.world.gateOn = false;
     for (const s of this.seats) this.spawn(s);
-    this.setPhase('count', RULES.liveCountdown);
+    this.setPhase('count', RULES.liveCountdown + RULES.revealTime);
   }
   private endRound(win: number, why: string) {
     if (this.phase !== 'live') return;
@@ -224,6 +244,7 @@ export class Match {
     if (this.phase === 'live') for (const s of this.seats) this.stepUlt(s);
     for (const s of this.seats) { s.hist.push({ k: this.tick, x: s.ps.x, y: s.ps.y, z: s.ps.z, duck: s.ps.duck }); if (s.hist.length > 40) s.hist.shift(); }
     this.stepEnts();
+    for (const b of this.blasts.filter((b) => this.tick >= b.at)) { this.blasts.splice(this.blasts.indexOf(b), 1); if (this.phase === 'live' || this.phase === 'over') this.blast(b.o, b.by); }
     if (this.phase === 'live') this.stepRules();
     for (const o of [...this.objects.values()]) {
       if (o.until && this.tick >= o.until) this.removeObject(o.id, false);
@@ -234,7 +255,7 @@ export class Match {
 
   env(s: Seat): StepEnv {
     const f = this.foe(s);
-    return { world: this.world, fields: this.fields, other: f && f.ps.alive ? f.ps : null, armed: this.phase === 'live', frozen: this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' };
+    return { world: this.world, fields: this.fields, other: f && f.ps.alive ? f.ps : null, armed: this.phase === 'live', frozen: this.phase === 'build' || this.phase === 'count' || this.phase === 'wait' || this.phase === 'done' };
   }
 
   private run(s: Seat, c: Cmd) {
@@ -320,9 +341,8 @@ export class Match {
       if (!brush.obj) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
       const obj = this.objects.get(brush.obj);
       if (!obj) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
-      if (brush.mat === 'glass') { obj.glass = true; this.syncObject(obj); this.all({ k: 'glass', id: obj.id }); from = wall + 0.5; continue; }
       const need = OBJECTS[obj.kind].pen;
-      this.hurtObject(obj.id, w.damage * w.objMul * power * falloff(w, wall));
+      this.hurtObject(obj.id, w.damage * w.objMul * power * falloff(w, wall), s);
       if (pen < need) return { ray: end(wall, 1), dmg: 0, part: null, decoy: false };
       pen -= need; power *= 0.65; skip.add(brush.obj); from = wall + 0.1;
     }
@@ -520,7 +540,7 @@ export class Match {
       } else if (e.k === 'breach') {
         if (Math.floor(e.clock / 0.22) !== Math.floor((e.clock - DT) / 0.22)) this.fx('beep', e.o, e.x, e.y, e.z);
         if (e.t <= 0) {
-          for (const o of [...this.objects.values()]) { const h = OBJECTS[o.kind]; if (Math.hypot(o.x - e.x, o.y + h.h / 2 - e.y, o.z - e.z) < BREACH_R + h.w * 0.3) this.removeObject(o.id, true); }
+          for (const o of [...this.objects.values()]) { const h = OBJECTS[o.kind]; if (Math.hypot(o.x - e.x, o.y + h.h / 2 - e.y, o.z - e.z) < BREACH_R + h.w * 0.3) this.hurtObject(o.id, 1e6, own); }
           for (const s of this.seats) {
             const dx = s.ps.x - e.x, dy = s.ps.y + 36 - e.y, dz = s.ps.z - e.z, l = Math.hypot(dx, dy, dz) || 1;
             if (l < BREACH_R) { const k = 1 - l / BREACH_R; s.ps.vx += (dx / l) * 420 * k; s.ps.vz += (dz / l) * 420 * k; s.ps.vy += 220 * k; s.ps.ground = false; this.damage(s, own, 30 * k, 'breach', false, e.x, e.y, e.z); }
@@ -582,9 +602,7 @@ export class Match {
       e.x = n.px; e.y = n.py; e.z = n.pz;
       if (n.t >= 1) return;
       if (b?.obj) {
-        const o = this.objects.get(b.obj);
-        if (o && b.mat === 'glass') { o.glass = true; this.syncObject(o); this.all({ k: 'glass', id: o.id }); left *= 1 - n.t; continue; }
-        this.hurtObject(b.obj, 28);
+        this.hurtObject(b.obj, 28, own);
       }
       if (++e.bounces! > (e.maxBounces ?? DISC.bounces)) { e.t = 0; this.fx('pop', e.o, e.x, e.y, e.z); return; }
       const k = 2 * (e.vx * n.x + e.vy * n.y + e.vz * n.z);

@@ -6,7 +6,7 @@ import { Match } from '../shared/match.ts';
 import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
 import { rng } from '../shared/math.ts';
 import { LAYERS } from '../shared/nav.ts';
-import { BUILD_KINDS } from '../shared/objects.ts';
+import { brushesFor, BUILD_KINDS, DRUM, OBJECTS } from '../shared/objects.ts';
 import { applyKick, B, clonePlayer, newOut, newPlayer, stepPlayer, type Cmd, type PState, type StepEnv } from '../shared/player.ts';
 import { boxBrush, World } from '../shared/world.ts';
 
@@ -56,10 +56,10 @@ test('no set of placements, however hostile, seals anything', () => {
   let made = 0;
   for (const id of MAP_IDS) { const base = escapes(live(id)); for (let seed = 1; seed <= 12; seed++) {
     const m = live(id, seed), r = rng(seed * 31); for (const s of m.seats) { s.budget = 1e6; }
-    RULES.maxObjects = 60; for (let i = 0; i < 260; i++) { const s = m.seats[i & 1]; s.placeCredit = 5; // stand anywhere, aim anywhere, on purpose near doors and corners
+    RULES.maxObjects = 60; for (let i = 0; i < 340; i++) { const s = m.seats[i & 1]; s.placeCredit = 5; // stand anywhere, aim anywhere, on purpose near doors and corners
       const c = m.nav.crit[Math.floor(r() * m.nav.crit.length)], t = r() < 0.5; s.ps.x = t ? m.nav.cx(c) : (r() - 0.5) * m.map.hx * 2; s.ps.z = t ? m.nav.cz(c) : (r() - 0.5) * m.map.hz * 2; s.ps.y = t ? m.nav.y[c] : 0;
-      if (m.place(s, BUILD_KINDS[Math.floor(r() * 7)], s.ps.x + (r() - 0.5) * 500, r() < 0.3 ? 100 : 0, s.ps.z + (r() - 0.5) * 500, r() * 24)) made++; }
-    RULES.maxObjects = 9; assert.equal(escapes(m), base, `${id} seed ${seed}`); const a = m.nav.start[0], b = m.nav.start[1]; assert.ok(m.nav.path(a, b, () => 0), 'route between spawns'); for (const o of m.objects.values()) for (const z of m.map.protect) assert.ok(!(o.x > z.x0 && o.x < z.x1 && o.z > z.z0 && o.z < z.z1), 'inside a protected area');
+      if (m.place(s, BUILD_KINDS[Math.floor(r() * BUILD_KINDS.length)], s.ps.x + (r() - 0.5) * 500, r() < 0.3 ? 100 : 0, s.ps.z + (r() - 0.5) * 500, r() * 24)) made++; }
+    RULES.maxObjects = 5; assert.equal(escapes(m), base, `${id} seed ${seed}`); const a = m.nav.start[0], b = m.nav.start[1]; assert.ok(m.nav.path(a, b, () => 0), 'route between spawns'); for (const o of m.objects.values()) for (const z of m.map.protect) assert.ok(!(o.x > z.x0 && o.x < z.x1 && o.z > z.z0 && o.z < z.z1), 'inside a protected area');
   } } assert.ok(made > 500, `only ${made} placed`); console.log(`     ${made} objects placed`);
 });
 test('walls dropped in the middle of a round cannot box a player in', () => {
@@ -69,9 +69,28 @@ test('walls dropped in the middle of a round cannot box a player in', () => {
     assert.ok(n.path(n.nearest(b.ps.x, b.ps.y, b.ps.z), n.start[1], () => 0), 'rival can walk out'); } assert.ok(made > 200, `only ${made}`); console.log(`     ${made} walls and crates placed`);
 });
 test('requests that break the rules are refused', () => {
-  const m = live('kiln'), s = m.seats[0], bad: [any, any, any, any, any][] = [['crate', NaN, 0, 0, 0], ['crate', 1e9, 0, 0, 0], ['nope', -500, 0, 200, 0], ['snapwall', -500, 0, 200, 0], ['__proto__', 0, 0, 0, 0], ['crate', 400, 0, 200, 0], ['crate', -700, 0, 0, 0], ['crate', -20, 0, 300, 0], [{}, 0, 0, 0, 0]];
-  for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); } s.ps.x = -500; s.ps.z = 200; s.placeCredit = 5; assert.equal(m.place(s, 'crate', -500, 0, 200, 0), false, 'on top of yourself'); for (const [ok, why] of [[true, 'a fair spot is accepted'], [false, 'twice in one spot']] as const) { s.placeCredit = 5; assert.equal(m.place(s, 'crate', -460, 0, 260, 0), ok, why); }
+  const m = live('kiln'), s = m.seats[0], bad: [any, any, any, any, any][] = [['drum', NaN, 0, 0, 0], ['drum', 1e9, 0, 0, 0], ['nope', -500, 0, 200, 0], ['snapwall', -500, 0, 200, 0], ['crate', -460, 0, 260, 0], ['__proto__', 0, 0, 0, 0], ['drum', 400, 0, 200, 0], ['drum', -700, 0, 0, 0], ['drum', -20, 0, 300, 0], ['barrier', -368, 0, 320, 0], [{}, 0, 0, 0, 0]];
+  for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); }
+  for (const [ok, why] of [[true, 'a fair spot is accepted, however far from the player'], [false, 'twice in one spot']] as const) { s.placeCredit = 5; assert.equal(m.place(s, 'drum', -460, 0, 260, 0), ok, why); }
   for (const j of [null, 5, {}, { t: 'c' }, { t: 'c', c: [null, { s: 'x' }, { s: 1, b: 1, y: Infinity, p: 0, v: 0, w: 0 }] }, { t: 'load', l: { primary: '__proto__', side: 1, gad: [] } }, { t: 'load', l: { primary: 'smg', side: 'pistol', gad: ['wall', 'wall'] } }, { t: 'tune', move: { maxSpeed: 9999 } }, { t: 'place' }, { t: 'sell', id: {} }]) m.message(s, j as any); assert.equal(MOVE.maxSpeed, 250); assert.equal(s.load.primary, 'carbine'); m.step();
+});
+test('the budget covers what is standing, and taking a piece back refunds all of it', () => {
+  const m = live('kiln'), s = m.seats[0], full = s.budget, at: [any, number, number, number][] = [['wall', -530, -220, 6], ['drum', -250, -60, 0], ['drum', -460, 260, 0]];
+  for (const [k, x, z, q] of at) assert.ok(m.place(s, k, x, 0, z, q), `${k} at ${x}, ${z}`);
+  assert.equal(s.budget, full - 300); s.placeCredit = 5; assert.equal(m.place(s, 'drum', -250, 0, 60, 0), false, 'a third drum'); const [w, d] = [...m.objects.values()]; m.message(m.seats[1], { t: 'sell', id: w.id }); assert.ok(m.objects.has(w.id), 'not yours to take'); m.message(s, { t: 'sell', id: d.id }); assert.equal(s.budget, full - 225);
+  m.hurtObject(w.id, 100); (m as any).startBuild(-1); assert.equal(s.budget, full - 225, 'the next build phase brings no extra money'); assert.equal(m.objects.get(w.id)!.hp, w.max, 'repaired');
+  for (let i = 0; i < 8; i++) { s.placeCredit = 5; m.place(s, 'barrier', -540 + i * 60, 0, 200, 6); } assert.ok(m.countOf(0) <= m.cap(s) && s.budget >= 0);
+});
+test('players stand still while building', () => { const m = live('kiln'), s = m.seats[0], x = s.ps.x; for (let i = 1; i < 60; i++) { m.message(s, { t: 'c', c: [cmd(i, B.FWD | B.JUMP, s.ps.yaw)] }); m.step(); } assert.ok(Math.abs(s.ps.x - x) < 0.5); });
+test('a gun slit shows the head and nothing else', () => {
+  const w = flat(); w.dynamics = brushesFor({ id: 1, kind: 'slit', owner: 0, x: 0, y: 0, z: 0, rot: 0, hp: 1, max: 1, until: 0, phase: 0 }); const me = { x: 0, y: HULL.eyeStand, z: 30 };
+  assert.ok(w.sees(me, { x: 0, y: 60, z: -400 })); assert.ok(w.sees({ x: 0, y: 64, z: -400 }, { x: 0, y: 63, z: 30 }), 'the head can be hit'); assert.ok(!w.sees({ x: 0, y: 64, z: -400 }, { x: 0, y: 40, z: 30 }), 'the body cannot'); assert.ok(!w.sees({ x: 0, y: HULL.eyeDuck, z: 30 }, { x: 0, y: 40, z: -400 }), 'crouching hides'); assert.ok(!w.free(0, 0.1, 0));
+});
+test('a fuel drum hurts in the open, not behind cover, and never kills a healthy player', () => {
+  const m = live('kiln'), [a, b] = m.seats; m.left = 0; m.step(); m.left = 0; m.step(); assert.equal(m.phase, 'live'); const put = (kind: any, x: number, z: number) => m.addObject({ id: 0, kind, owner: 0, x, y: 0, z, rot: 0, hp: OBJECTS[kind as 'drum'].hp, max: OBJECTS[kind as 'drum'].hp, until: 0, phase: 0 });
+  a.ps.x = -500; a.ps.z = 200; b.ps.x = 0; b.ps.z = 0; const go = () => { const before = b.ps.hp; for (const o of [...m.objects.values()]) if (o.kind === 'drum') m.hurtObject(o.id, 999, a); for (let i = 0; i < 40; i++) m.step(); return before - b.ps.hp; };
+  put('drum', 0, 50); put('drum', 0, -50); put('drum', -40, 40); const hurt = go(); assert.ok(hurt >= 25 && hurt <= DRUM.damage, `took ${hurt}`); assert.equal([...m.objects.values()].length, 0);
+  b.ps.x = 0; b.ps.y = 0.05; b.ps.z = 0; b.ps.vx = b.ps.vy = b.ps.vz = 0; for (let i = 0; i < 64; i++) m.step(); b.ps.x = 0; b.ps.z = 0; put('barrier', 0, 30); put('drum', 0, 62); const safe = go(); assert.ok(safe === 0 || safe < hurt, `behind cover ${safe}`);
 });
 test('sending commands faster than real time gains nothing', () => {
   const m = live('kiln'); m.left = 0; m.step(); m.left = 0; m.step(); const [a, b] = m.seats; let sa = 0, sb = 0; a.ps.z = b.ps.z = 0; a.ps.x = -700; b.ps.x = 700; const x0 = a.ps.x, x1 = b.ps.x;

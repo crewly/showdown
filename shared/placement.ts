@@ -13,7 +13,7 @@ export interface PlaceCtx {
   from: { x: number; y: number; z: number }; // who is placing
   players: { x: number; y: number; z: number }[]; // everyone alive
   keepClear: { x: number; y: number; z: number; r: number }[]; // beacons, pads
-  building: boolean; // build phase: own half only
+  building: boolean; // build phase: anywhere on your own half, seen from above, so the topmost floor counts
 }
 const tr = newTrace();
 export const SNAP = 4;
@@ -28,7 +28,7 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
   if (Math.abs(x) > c.map.hx || Math.abs(z) > c.map.hz) return no('Outside the arena');
 
   // Stand it on solid, level map floor. Checking the centre and all corners means nothing floats.
-  const top = Math.min(200, Math.max(a.y + 24, 24));
+  const top = c.building ? 200 : Math.min(200, Math.max(a.y + 24, 24));
   let y = 0;
   const bare = (b: { obj: number; mat: string }) => !b.obj && b.mat !== 'clip';
   for (let i = 0; i < 5; i++) {
@@ -39,7 +39,8 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
     if (t.t >= 1 || t.ny < 0.99) return no('Needs level ground', y);
     if (i === 0) y = Math.round(t.y); else if (Math.abs(t.y - y) > 1) return no('Not fully supported', y);
   }
-  if (Math.hypot(x - c.from.x, z - c.from.z) > RULES.reach || Math.abs(y - c.from.y) > 130) return no('Too far away', y);
+  if (c.building) { if (!c.nav.isFloor(x, y, z)) return no('Not on top of walls', y); }
+  else if (Math.hypot(x - c.from.x, z - c.from.z) > RULES.reach || Math.abs(y - c.from.y) > 130) return no('Too far away', y);
 
   const ex = Math.abs(cos) * hw + Math.abs(sin) * hd;
   if (c.building && (c.owner === 0 ? x + ex > -24 : x - ex < 24)) return no('Build on your own side', y);
@@ -58,7 +59,7 @@ export function checkPlacement(a: PlaceAsk, c: PlaceCtx): { ok: true; obj: Place
   }
   for (const k of c.keepClear) if (Math.abs(k.y - y) < 80 && rectsOverlap(x, z, hw, hd, ang, k.x, k.z, k.r, k.r, 0)) return no('Too close to a gadget', y);
 
-  const obj: Placed = { id: 0, kind: a.kind, owner: c.owner, x, y, z, rot, hp: def.hp, max: def.hp, glass: false, until: 0, phase: 0 };
+  const obj: Placed = { id: 0, kind: a.kind, owner: c.owner, x, y, z, rot, hp: def.hp, max: def.hp, until: 0, phase: 0 };
   const why = c.nav.audit(brushesFor(obj), c.players);
   if (why) return no(why, y);
   return { ok: true, obj };
