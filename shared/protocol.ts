@@ -8,7 +8,7 @@ import type { WeaponId } from './weapons.ts';
 
 export type Phase = 'wait' | 'build' | 'count' | 'live' | 'over' | 'done';
 export interface Loadout { primary: WeaponId; side: WeaponId; gad: [GadgetId, GadgetId]; fit?: Fits }
-export interface SeatInfo { name: string; char: CharId; bot: boolean; score: number; budget: number; ready: boolean; online: boolean; again: boolean }
+export interface SeatInfo { name: string; char: CharId; bot: boolean; score: number; budget: number; ready: boolean; online: boolean; again: boolean; cap: number; touch: boolean }
 
 export type EntKind = 'disc' | 'nade' | 'smoke' | 'breach' | 'sensor' | 'dart' | 'beacon' | 'gravity' | 'decoy' | 'double' | 'pad';
 /** id, kind, owner, x, y, z, yaw, seconds left, state */

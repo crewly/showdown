@@ -46,6 +46,8 @@ export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: 
   };
 }
 export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], fits: [...p.fits], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
+/** Is the ultimate running, after its warning? */
+export const ultOn = (p: PState) => p.ultT > 0 && p.ultT <= CHARACTERS[p.char].ultimate.time;
 export const eyeOf = (p: PState) => p.y + HULL.eyeStand - (HULL.eyeStand - HULL.eyeDuck) * p.duck;
 export const hullH = (p: PState) => (p.ducked ? HULL.duck : HULL.stand);
 export const weaponOf = (p: PState) => fitted(p.weapons[p.slot], p.fits[p.slot]);
@@ -119,7 +121,7 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   p.sprint = (b & B.SPRINT) !== 0 && !walk && f > 0 && !(b & B.FIRE) && p.scope === 0 && !p.ducked;
   if (p.char === 'vex' && ultOn(p)) wish *= 1.12;
   if (p.sprint) wish *= M.sprintMul;
-  if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul;
+  if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul; else if (walk) wish *= M.walkMul;
   if (p.scope > 0) wish *= def.scopeSpeed ?? SCOPE.speed;
 
   // Dash

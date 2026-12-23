@@ -58,6 +58,7 @@ export class Match {
     const id = this.seats.length;
     if (!CHAR_IDS.includes(char)) char = 'vex';
     const s: Seat = {
+      ult: 0, ultAt: 0, seen: 0, touch: false,
       id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
       ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, spent: new Map(), stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
     };
@@ -160,13 +161,13 @@ export class Match {
   // ---------- rounds ----------
   private equip(s: Seat) {
     const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck;
+    p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck; p.ult = s.ult;
     s.ps = p;
   }
   private spawn(s: Seat) {
     const a = this.map.spawns[s.id];
     s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
+    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
   private startBuild(loser: number) {
@@ -638,8 +639,11 @@ export class Match {
   rival(s: Seat): Rival | null {
     const f = this.foe(s);
     if (!f) return null;
-    const p = f.ps;
-    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: this.tick < f.revealed, hp: p.alive ? 1 : 0 };
+    const p = f.ps, d = dist3(p, s.ps), eye = { x: s.ps.x, y: eyeOf(s.ps), z: s.ps.z }, at = { x: p.x, y: p.y + 45, z: p.z };
+    const shown = this.tick < f.revealed || (d < this.smokeSight(s) && this.world.sees(eye, at) && this.smoked(eye, at));
+    // A changed client must not be able to show a rival behind a wall, so a hidden rival is not sent at all
+    if (this.phase === 'live' && p.alive && s.ps.alive && !shown) { if (this.inSight(s, f)) s.seen = this.tick; if (this.tick - s.seen > TICK / 2) return null; }
+    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0 };
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;

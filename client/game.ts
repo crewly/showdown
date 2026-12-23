@@ -71,7 +71,7 @@ export class Game {
     const mine = 'p' in e && e.p === this.you, fx = this.fx, wallC = this.map.look.prop;
     switch (e.k) {
       case 'shot': {
-        const foe = new T.Vector3(); if (!mine) { if (this.body && !e.fake) { this.body.muzzle(foe); } else foe.set(e.o[0], e.o[1] - 6, e.o[2]); this.snd.shot(e.w, { x: e.o[0], y: e.o[1], z: e.o[2] }, e.quiet); if (e.w !== 'blade' && !e.quiet) fx.muzzle(foe, e.w === 'shotgun' || e.w === 'longrifle' ? 46 : 28, false); }
+        const foe = new T.Vector3(); if (!mine) { if (this.body?.root.visible && !e.fake) { this.body.muzzle(foe); } else foe.set(e.o[0], e.o[1] - 6, e.o[2]); this.snd.shot(e.w, { x: e.o[0], y: e.o[1], z: e.o[2] }, e.quiet); if (e.w !== 'blade' && !e.quiet) fx.muzzle(foe, e.w === 'shotgun' || e.w === 'longrifle' ? 46 : 28, false); }
         for (const r of e.r) { if (e.w !== 'blade' || r[6] === 2) fx.impact(r, wallC); if (!mine && e.w !== 'blade') { const b = new T.Vector3(r[0], r[1], r[2]), t = TRACER[e.w]; if (t && !e.quiet) fx.tracer(foe, b, t[0], t[1] * 1.5, e.w === 'longrifle' ? 0.35 : 0.1); this.whiz(foe, b); } }
         if (e.r.length && e.r[0][6] === 1) this.snd.play('impact', { x: e.r[0][0], y: e.r[0][1], z: e.r[0][2] }, 0.6); break;
       }
@@ -160,10 +160,10 @@ export class Game {
     this.hud.frame(this, dt, op, h);
   }
   private drawRival(op: Rival | null, dt: number) {
-    if (!op) return; const ch = this.seats[1 - this.you]?.char; if (!ch) return;
+    if (!op) { if (this.body) this.body.root.visible = this.xray!.root.visible = false; return; } const ch = this.seats[1 - this.you]?.char; if (!ch) return;
     if (this.bodyChar !== ch) { this.body?.dispose(); this.xray?.dispose(); this.bodyChar = ch; this.bodyW = op.weapon + op.fit; this.body = buildBody(ch, TEAM.foe, op.weapon, op.fit); this.xray = buildBody(ch, null, op.weapon, op.fit); const m = new T.MeshBasicMaterial({ color: TEAM.foe, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }); this.xray.root.traverse((o) => { if ((o as T.Mesh).isMesh) { (o as T.Mesh).material = m; o.castShadow = false; o.renderOrder = 8; } }); this.stage.scene.add(this.body.root, this.xray.root); }
     if (this.bodyW !== op.weapon + op.fit) { this.bodyW = op.weapon + op.fit; this.body!.setGun(op.weapon, op.fit); }
-    if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
+    this.body!.root.visible = true; if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
   }
   private drawDoubles(dt: number) {
     const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { const w = own ? this.me.weapons[0] : ((this.snap?.op?.weapon as 'smg') ?? 'smg'), fit = own ? this.me.fits[0] : this.snap?.op?.fit; d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, w === ('blade' as string) ? 'smg' : w, w === ('blade' as string) ? undefined : fit), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }

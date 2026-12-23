@@ -66,12 +66,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   longrifle: {
     id: 'longrifle', name: 'Longbow', kind: 'Precision rifle', slot: 0, blurb: 'One clean shot through a gap or a crate. Loads round by round.',
-    damage: 100, head: 2.5, leg: 0.75, pellets: 1, interval: 1.1, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
+    damage: 95, head: 2.5, leg: 0.75, pellets: 1, interval: 1.25, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
     spread: 4.5, moveSpread: 7, airSpread: 12, duckMul: 0.8, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(5, 0.3), recoilJitter: 0.3, recoilReturn: 4, near: 4000, far: 5000, farMul: 1, pen: 2.2, objMul: 1.5, zoom: 3.2, scopedSpread: 0.03, sight: 'tube', range: 5000,
   },
   ricochet: {
-    id: 'ricochet', name: 'Bank Shot', kind: 'Break-open launcher', slot: 0, blurb: 'One round at a time. It bounces, and one or two walls make it lethal.',
+    id: 'ricochet', name: 'Bank Shot', kind: 'Break-open launcher', slot: 0, blurb: 'One round at a time. It bounces, and two walls make it lethal.',
     damage: 84, head: 1.4, leg: 1, pellets: 1, interval: 0.3, auto: false, mag: 1, reserve: 16, reload: 1.05, draw: 0.5, speed: 0.92,
     spread: 0.15, moveSpread: 0.3, airSpread: 0.6, duckMul: 1, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(1.6, 0.2), recoilJitter: 0.2, recoilReturn: 7, near: 4000, far: 5000, farMul: 1, pen: 0, objMul: 1, range: 4000,
