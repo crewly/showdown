@@ -11,7 +11,7 @@ export function paint(color: number, rough = 0.6, metal = 0, glow = 0): T.MeshSt
   if (!m) { m = new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal }); if (glow) { m.emissive.setHex(color); m.emissiveIntensity = glow; } mats.set(k, m); }
   return m;
 }
-const STEEL = () => paint(0x7d8890, 0.32, 0.6), DARK = () => paint(0x3c454b, 0.5, 0.35), LIGHT = () => paint(0xd2d8d8, 0.25, 0.7), GRIP = () => paint(0x4a4542, 0.85);
+export const STEEL = () => paint(0x7d8890, 0.32, 0.6), DARK = () => paint(0x3c454b, 0.5, 0.35), LIGHT = () => paint(0xd2d8d8, 0.25, 0.7), GRIP = () => paint(0x4a4542, 0.85);
 
 /** A box with softened edges, so light catches the corners. */
 function bevel(w: number, h: number, d: number, b = 0.12): T.BufferGeometry {
@@ -40,11 +40,11 @@ export function buildGun(id: WeaponId): Gun {
   switch (id) {
     case 'revolver': {
       box(root, light, 1.3, 1.9, 5.2, 0, 1, -1.4); tube(tip, light, 0.62, 8.4, 0, 1.75, -7.6); box(tip, light, 0.5, 0.55, 8, 0, 2.45, -7.4); box(tip, steel, 0.8, 0.8, 7, 0, 0.85, -7.2);
-      box(tip, dark, 0.22, 0.6, 0.7, 0, 2.95, -11.1); box(root, wood, 1.25, 4.4, 2, 0, -1.7, 1.9, 0.32, 0.35); box(root, acc, 1.32, 0.5, 1.9, 0, -3.9, 2.6, 0.32);
+      box(tip, dark, 0.22, 0.6, 0.7, 0, 2.95, -11.1); box(root, light, 1.2, 2.1, 2.2, 0, 0.35, 1.5, 0.2); box(root, wood, 1.3, 4.4, 2.1, 0, -1.9, 2, 0.32, 0.35); box(root, acc, 1.36, 0.5, 2.15, 0, -4.1, 2.75, 0.32);
       const arm = (parts.cylinder = group(root, 0.55, 0.2, -2.3)), cyl = (parts.spin = group(arm, -0.55, 0.95, 0));
       const c = add(cyl, new T.CylinderGeometry(1.32, 1.32, 2.9, 12), steel, 0, 0, 0, Math.PI / 2); void c;
       for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; add(cyl, new T.CylinderGeometry(0.33, 0.33, 0.12, 8), acc, Math.cos(a) * 0.85, Math.sin(a) * 0.85, 1.48, Math.PI / 2); add(cyl, new T.CylinderGeometry(0.2, 0.2, 3.1, 6), dark, Math.cos(a + 0.52) * 1.27, Math.sin(a + 0.52) * 1.27, -0.4, Math.PI / 2); }
-      const h = (parts.hammer = group(root, 0, 1.4, 1.1)); box(h, dark, 0.35, 1.5, 0.6, 0, 0.7, 0.2, 0.4);
+      const h = (parts.hammer = group(root, 0, 1, 1.9)); box(h, dark, 0.35, 1.5, 0.6, 0, 0.7, 0.2, 0.4);
       add(root, new T.TorusGeometry(0.85, 0.14, 6, 14), steel, 0, -0.55, -0.6, 0, Math.PI / 2); mz = [0, 1.75, -12]; hand = [0, -1.6, 2]; off = [-0.7, -2.4, 1.6]; break;
     }
     case 'pistol': case 'autopistol': {

@@ -4,7 +4,7 @@ import * as T from 'three';
 import { BARRELS, effects, FITS, OPTICS, STOCK, type BarrelId, type Fit, type OpticId } from '../shared/attachments.ts';
 import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { h } from './hud.ts';
-import { box, buildGun, group, paint, tube, type Gun } from './models.ts';
+import { box, buildGun, DARK, group, LIGHT, paint, STEEL, tube, type Gun } from './models.ts';
 
 /** Where a sight sits: height of the mounting surface and distance along the gun. */
 const MOUNT: Record<WeaponId, [number, number]> = { revolver: [2.0, -1.6], pistol: [2.45, -0.9], autopistol: [2.45, -0.7], shotgun: [1.95, -2], smg: [2.35, -3], carbine: [2.65, -3.4], longrifle: [2.35, -2.8], ricochet: [2.55, -7.4], blade: [0, 0] };
@@ -15,7 +15,7 @@ let glass: T.MeshStandardMaterial | null = null;
 const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false }));
 
 function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
-  const [y, z] = MOUNT[id], g = group(gun.parts.slide ?? gun.root, 0, y, z), dark = paint(0x23292d, 0.6, 0.25), front = paint(0x9fdcff, 0.05, 0.2, 0.3);
+  const [y, z] = MOUNT[id], g = group(gun.parts.slide ?? gun.root, 0, y, z), dark = DARK(), front = paint(0x9fdcff, 0.05, 0.2, 0.3);
   if (o === 'dot') {
     box(g, dark, 1.2, 0.4, 2.6, 0, 0.2, 0); for (const s of [-1, 1]) box(g, dark, 0.2, 1.7, 0.9, s * 0.95, 1.2, -0.5, 0, 0.06); box(g, dark, 2.1, 0.2, 0.9, 0, 2.1, -0.5, 0, 0.06); box(g, trim, 1.9, 0.3, 0.3, 0, 0.5, 0.95, 0, 0.06);
     const p = new T.Mesh(new T.PlaneGeometry(1.7, 1.55), lens()); p.position.set(0, 1.25, -0.6); g.add(p); const d = new T.Mesh(new T.SphereGeometry(0.07, 8, 6), paint(0xff4a34, 0.4, 0, 1.8)); d.position.set(0, 1.25, -0.55); g.add(d);
@@ -28,7 +28,7 @@ function addOptic(gun: Gun, id: WeaponId, o: OpticId, trim: T.Material) {
 }
 
 function addBarrel(gun: Gun, id: WeaponId, b: BarrelId, trim: T.Material) {
-  const [y, z0, r, end] = BORE[id], g = group(gun.root), steel = paint(0x59626a, 0.36, 0.55), dark = paint(0x23292d, 0.6, 0.25), light = paint(0xc3cacb, 0.3, 0.6);
+  const [y, z0, r, end] = BORE[id], g = group(gun.root), steel = STEEL(), dark = DARK(), light = LIGHT();
   const pipe = (rad: number, a: number, e: number, m: T.Material = steel, r2 = rad) => tube(g, m, rad, a - e, 0, y, (a + e) / 2, r2);
   let tip = end;
   const post = (z: number) => { if (id === 'revolver' || id === 'shotgun') box(g, dark, 0.2, 0.55, 0.6, 0, y + r + 0.35, z); };

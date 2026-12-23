@@ -57,7 +57,7 @@ export class Hud {
     const E = this.e, b = g.phase === 'build', k = this.s.binds; E.build.classList.toggle('hide', !b); for (const x of [E.vital, E.ammo, E.kit, E.cross]) x.classList.toggle('hide', b); E.keys.replaceChildren();
     for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
     if (b) this.banner(`Round ${g.round}`, 'Build your side of the arena', 1.8); if (g.phase === 'count') this.banner('Get ready', '', 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
-    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability']) this.tb[id].classList.toggle('hide', b && id !== 'jump' && id !== 'crouch'); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
+    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }
   banner(t: string, sub: string, time: number) { this.e.banner.classList.remove('hide', 'fade'); void this.e.banner.offsetWidth; this.e.banner.classList.add('fade'); set(this.e.bt, t); set(this.e.bx, sub); this.e.bx.classList.toggle('hide', !sub); this.bannerT = time; }
   roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.you ? 'Round won' : 'Round lost', why, 4); }

@@ -1,0 +1,79 @@
+// Checks on the rules that make the game fair. Run with: npm test
+import assert from 'node:assert/strict';
+import { DT, HULL, MOVE, RULES } from '../shared/config.ts';
+import { Match } from '../shared/match.ts';
+import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
+import { rng } from '../shared/math.ts';
+import { LAYERS } from '../shared/nav.ts';
+import { BUILD_KINDS } from '../shared/objects.ts';
+import { applyKick, B, clonePlayer, newOut, newPlayer, stepPlayer, type Cmd, type PState, type StepEnv } from '../shared/player.ts';
+import { boxBrush, World } from '../shared/world.ts';
+
+const flat = () => { const w = new World(); w.statics = [boxBrush(0, -16, 0, 20000, 16, 20000)]; return w; };
+const env = (world: World, armed = false): StepEnv => ({ world, fields: [], other: null, armed, frozen: false });
+const cmd = (s: number, b: number, y = 0): Cmd => ({ s, b, y, p: 0, v: 0, w: -1 });
+const fresh = () => { const p = newPlayer('vex', 'carbine', 'revolver', ['wall', 'smoke']); p.slot = 2; p.y = 0.05; return p; };
+const speed = (p: PState) => Math.hypot(p.vx, p.vz);
+const run = (p: PState, e: StepEnv, n: number, f: (i: number) => [number, number?]) => { const o = newOut(); let jumps = 0; for (let i = 0; i < n; i++) { const [b, y] = f(i); o.jumped = false; stepPlayer(p, cmd(i, b, y ?? 0), e, o); if (o.jumped) jumps++; } return jumps; };
+const test = (name: string, f: () => void) => { const t = performance.now(); f(); console.log(`ok   ${name} (${Math.round(performance.now() - t)} ms)`); };
+
+test('running reaches full speed quickly and stops quickly', () => {
+  const p = fresh(), e = env(flat()); let t = 0;
+  while (speed(p) < 245 && t < 100) { run(p, e, 1, () => [B.FWD]); t++; }
+  assert.ok(t * DT < 0.5, `took ${t * DT}s`); run(p, e, 40, () => [B.FWD]); assert.ok(Math.abs(speed(p) - 250) < 1);
+  const a = clonePlayer(p), b = clonePlayer(p); let ta = 0, tb = 0;
+  while (speed(a) > 80) { run(a, e, 1, () => [0]); ta++; } while (speed(b) > 80) { run(b, e, 1, () => [B.BACK]); tb++; }
+  assert.ok(tb < ta * 0.7, `counter-strafe ${tb} ticks, coasting ${ta}`); assert.ok(tb * DT < 0.15);
+});
+test('bunny hopping: strafing gains speed, holding forward does not, and there is a cap', () => {
+  const e = env(flat()), lazy = fresh(), good = fresh(); run(lazy, e, 60, () => [B.FWD]); run(good, e, 60, () => [B.FWD]);
+  const j = run(lazy, e, 400, () => [B.FWD | B.JUMP]); assert.ok(j >= 7); assert.ok(speed(lazy) < 262, `lazy ${speed(lazy)}`);
+  let yaw = 0; run(good, e, 400, (i) => { const left = Math.floor(i / 24) % 2 === 0; yaw += (left ? 1 : -1) * 0.028; return [(left ? B.LEFT : B.RIGHT) | B.JUMP, yaw]; });
+  assert.ok(speed(good) > 330, `skilled ${speed(good)}`); assert.ok(speed(good) < MOVE.bhopMaxSpeed + 60);
+});
+test('timed hopping works when automatic hopping is off', () => {
+  MOVE.autoBhop = 0; const e = env(flat()), p = fresh(); assert.equal(run(p, e, 200, () => [B.FWD | B.JUMP]), 1, 'holding jumps once');
+  const q = fresh(); let n = 0; for (let i = 0; i < 300; i++) { const press = !q.ground && q.vy < 0 && q.y < 9 && !(q.prev & B.JUMP); n += run(q, e, 1, () => [B.FWD | (press || i === 0 ? B.JUMP : 0)]); } assert.ok(n >= 5, `${n} timed hops`); MOVE.autoBhop = 1;
+});
+test('jumping and crouch-jumping clear the right heights', () => {
+  for (const [h, crouch, ok] of [[52, false, true], [62, false, false], [70, true, true]] as const) { const w = flat(); w.statics.push(boxBrush(0, h / 2, -200, 100, h / 2, 100)); const p = fresh(); let sy = 0; run(p, env(w), 110, (i) => { sy = Math.max(sy, p.y); return [B.FWD | (p.z < -45 && i > 0 && p.ground ? B.JUMP : 0) | (crouch && !p.ground ? B.CROUCH : 0)]; }); assert.equal(p.y >= h - 1 && p.z < -100, ok, `height ${h} ended y ${p.y} z ${p.z}`); }
+});
+test('replaying the same commands gives the same result', () => {
+  const m = MAPS.kiln(), w = worldFor(m), r = rng(5), a = fresh(), b = fresh(); a.slot = b.slot = 0; a.x = b.x = -500; a.z = b.z = 200; const cs = Array.from({ length: 1500 }, (_, i) => cmd(i + 1, Math.floor(r() * 8192), r() * 6));
+  for (const p of [a, b]) for (const c of cs) { const o = newOut(); stepPlayer(p, c, env(w, true), o); for (let i = 0; i < o.shots; i++) applyKick(p, c.s); } assert.deepEqual(a, b);
+});
+
+const silent = () => {}; const live = (map: string, seed = 1) => { const m = new Match({ map, rounds: 7, seed }); m.join('a', 'mason', silent); m.join('b', 'mason', silent); m.begin(); return m; };
+/** Independent of the placement check: a plain search from each spot where a player could stand, using only walking and drops. */
+function escapes(m: Match) {
+  const n = m.nav, N = n.count, back: number[][] = Array.from({ length: N }, () => []);
+  for (let a = 0; a < N; a++) if (n.ok[a]) for (let d = 0; d < 4; d++) { const c = n.step(Math.floor(a / LAYERS), d); if (c >= 0) for (let k = 0; k < LAYERS; k++) { const b = c * LAYERS + k; if (n.ok[b] && n.y[b] - n.y[a] <= HULL.step) back[b].push(a); } }
+  const seen = new Uint8Array(N), q = [n.nearest(m.map.spawns[0].x, 0, m.map.spawns[0].z)]; seen[q[0]] = 1; while (q.length) for (const a of back[q.pop()!]) if (!seen[a]) { seen[a] = 1; q.push(a); }
+  let bad = 0; for (let a = 0; a < N; a++) if (n.ok[a] && !seen[a]) bad++; return bad;
+}
+test('no set of placements, however hostile, seals anything', () => {
+  let made = 0;
+  for (const id of MAP_IDS) { const base = escapes(live(id)); for (let seed = 1; seed <= 12; seed++) {
+    const m = live(id, seed), r = rng(seed * 31); for (const s of m.seats) { s.budget = 1e6; }
+    RULES.maxObjects = 60; for (let i = 0; i < 260; i++) { const s = m.seats[i & 1]; s.placeCredit = 5; // stand anywhere, aim anywhere, on purpose near doors and corners
+      const c = m.nav.crit[Math.floor(r() * m.nav.crit.length)], t = r() < 0.5; s.ps.x = t ? m.nav.cx(c) : (r() - 0.5) * m.map.hx * 2; s.ps.z = t ? m.nav.cz(c) : (r() - 0.5) * m.map.hz * 2; s.ps.y = t ? m.nav.y[c] : 0;
+      if (m.place(s, BUILD_KINDS[Math.floor(r() * 7)], s.ps.x + (r() - 0.5) * 500, r() < 0.3 ? 100 : 0, s.ps.z + (r() - 0.5) * 500, r() * 24)) made++; }
+    RULES.maxObjects = 9; assert.equal(escapes(m), base, `${id} seed ${seed}`); const a = m.nav.start[0], b = m.nav.start[1]; assert.ok(m.nav.path(a, b, () => 0), 'route between spawns'); for (const o of m.objects.values()) for (const z of m.map.protect) assert.ok(!(o.x > z.x0 && o.x < z.x1 && o.z > z.z0 && o.z < z.z1), 'inside a protected area');
+  } } assert.ok(made > 500, `only ${made} placed`); console.log(`     ${made} objects placed`);
+});
+test('walls dropped in the middle of a round cannot box a player in', () => {
+  let made = 0; const r = rng(9);
+  for (let k = 0; k < 60; k++) { const m = live(MAP_IDS[k % 2], k + 1); m.left = 0; m.step(); m.left = 0; m.step(); assert.equal(m.phase, 'live'); const [a, b] = m.seats, n = m.nav; let c = -1; while (c < 0 || !n.ok[c] || !m.world.free(n.cx(c), n.y[c] + 0.1, n.cz(c))) c = Math.floor(r() * n.count); b.ps.x = n.cx(c); b.ps.y = n.y[c]; b.ps.z = n.cz(c);
+    for (let i = 0; i < 40; i++) { const g = r() * 6.28, d = 60 + r() * 120; a.ps.x = b.ps.x + Math.cos(g) * d; a.ps.z = b.ps.z + Math.sin(g) * d; a.ps.y = b.ps.y; a.ps.yaw = r() * 6.28; a.ps.pitch = -0.6 * r(); if ((m as any).quickPlace(a, r() < 0.5 ? 'snapwall' : 'crate', 0)) made++; assert.ok(m.world.free(b.ps.x, b.ps.y + 0.1, b.ps.z), 'overlaps the rival'); }
+    assert.ok(n.path(n.nearest(b.ps.x, b.ps.y, b.ps.z), n.start[1], () => 0), 'rival can walk out'); } assert.ok(made > 200, `only ${made}`); console.log(`     ${made} walls and crates placed`);
+});
+test('requests that break the rules are refused', () => {
+  const m = live('kiln'), s = m.seats[0], bad: [any, any, any, any, any][] = [['crate', NaN, 0, 0, 0], ['crate', 1e9, 0, 0, 0], ['nope', -500, 0, 200, 0], ['snapwall', -500, 0, 200, 0], ['__proto__', 0, 0, 0, 0], ['crate', 400, 0, 200, 0], ['crate', -700, 0, 0, 0], ['crate', -20, 0, 300, 0], [{}, 0, 0, 0, 0]];
+  for (const b of bad) { s.placeCredit = 5; assert.equal(m.place(s, ...b), false, JSON.stringify(b)); } s.ps.x = -500; s.ps.z = 200; s.placeCredit = 5; assert.equal(m.place(s, 'crate', -500, 0, 200, 0), false, 'on top of yourself'); assert.equal(m.place(s, 'crate', -400, 0, 200, 3), true); assert.equal(m.place(s, 'crate', -400, 0, 200, 3), false, 'twice in one spot');
+  for (const j of [null, 5, {}, { t: 'c' }, { t: 'c', c: [null, { s: 'x' }, { s: 1, b: 1, y: Infinity, p: 0, v: 0, w: 0 }] }, { t: 'load', l: { primary: '__proto__', side: 1, gad: [] } }, { t: 'load', l: { primary: 'smg', side: 'pistol', gad: ['wall', 'wall'] } }, { t: 'tune', move: { maxSpeed: 9999 } }, { t: 'place' }, { t: 'sell', id: {} }]) m.message(s, j as any); assert.equal(MOVE.maxSpeed, 250); assert.equal(s.load.primary, 'carbine'); m.step();
+});
+test('sending commands faster than real time gains nothing', () => {
+  const m = live('kiln'); m.left = 0; m.step(); m.left = 0; m.step(); const [a, b] = m.seats; let sa = 0, sb = 0; a.ps.z = b.ps.z = 0; a.ps.x = -700; b.ps.x = 700; const x0 = a.ps.x, x1 = b.ps.x;
+  for (let i = 0; i < 20; i++) { for (let k = 0; k < 4; k++) m.message(a, { t: 'c', c: [cmd(++sa, B.FWD, -Math.PI / 2)] }); m.message(b, { t: 'c', c: [cmd(++sb, B.FWD, Math.PI / 2)] }); m.step(); } assert.ok(Math.abs(a.ps.x - x0) < Math.abs(b.ps.x - x1) + 80, `${a.ps.x - x0} against ${b.ps.x - x1}`);
+  assert.ok(a.queue.length <= 64, 'extra commands do not pile up');
+});

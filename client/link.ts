@@ -21,10 +21,10 @@ export class LocalLink implements Link {
 
 export class SocketLink implements Link {
   local = false; onmsg: (m: ServerMsg) => void = () => {}; onstate: (s: string) => void = () => {}; private ws: WebSocket | null = null; private done = false; private tries = 0; private token = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  constructor(private hello: { code: string; map: string; rounds: number; name: string; char: CharId; load: Loadout }) { queueMicrotask(() => this.open()); }
+  constructor(private server: string, private hello: { code: string; map: string; rounds: number; name: string; char: CharId; load: Loadout }) { queueMicrotask(() => this.open()); }
   private open() {
     if (this.done) return; this.onstate(this.tries ? 'Waking the server. This can take a minute on a free host.' : 'Connecting');
-    const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+    const ws = (this.ws = new WebSocket(`${this.server.replace(/^http/, 'ws').replace(/\/$/, '')}/ws`));
     ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ t: 'hello', token: this.token, ...this.hello })); };
     ws.onmessage = (e) => { const m = JSON.parse(e.data) as ServerMsg; if (m.t === 'full') this.hello.code = m.code; if (m.t === 'err') this.done = true; this.onmsg(m); };
     ws.onclose = () => { if (this.done) return; if (++this.tries > 30) { this.done = true; this.onmsg({ t: 'err', why: 'The server did not answer. Try again in a moment.' }); return; } this.onstate(this.tries > 1 ? 'Waking the server. This can take a minute on a free host.' : 'Connection lost. Reconnecting'); setTimeout(() => this.open(), Math.min(4000, 700 * this.tries)); };
