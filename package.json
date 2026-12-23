@@ -7,6 +7,7 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && node dist/server.mjs",
     "test": "tsc --noEmit && node scripts/test.mjs",
+    "sounds": "node --no-warnings tools/sounds/pick.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
