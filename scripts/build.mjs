@@ -8,7 +8,10 @@ const rules = createHash('sha256'); for (const f of readdirSync('shared').sort()
 const define = { RULES_VERSION: JSON.stringify(rules.digest('hex').slice(0, 10)) };
 const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, define, legalComments: 'none', loader: { '.mp3': 'base64', '.svg': 'text' } });
 const code = js.outputFiles[0].text.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
-const html = readFileSync('client/index.html', 'utf8').replace('<!--STYLE-->', () => `<style>${readFileSync('client/style.css', 'utf8')}${readFileSync('client/school.css', 'utf8')}${readFileSync('client/locker.css', 'utf8')}</style>`).replace('<!--LOGO-->', () => readFileSync('client/brand/logo-stacked.svg', 'utf8')).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
+const read = (f) => readFileSync(`client/${f}`, 'utf8');
+// The fonts travel inside the page, so nothing is fetched from anywhere else
+const css = ['style.css', 'locker.css', 'school.css'].map(read).join('').replace(/url\((fonts\/[\w.]+)\)/g, (_, f) => `url(data:font/woff2;base64,${readFileSync(`client/${f}`).toString('base64')})`);
+const html = read('index.html').replace('<!--STYLE-->', () => `<style>${css}</style>`).replace('<!--LOGO-->', () => read('brand/logo-stacked.svg')).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
 writeFileSync('dist/showdown.html', html);
 // The same page for a static host such as GitHub Pages. Set SHOWDOWN_SERVER to the online server's address to switch online play on.
 const server = process.env.SHOWDOWN_SERVER ?? '';

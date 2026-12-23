@@ -70,6 +70,19 @@ export class Sound {
   /** Small wins that sit on top of the ordinary sound of the action. */
   done(n: 'reload' | 'place') { if (this.ctx) this.rewards.play('', n); }
   reward(n: Reward) { if (!this.ctx) return; const pick = CHOSEN[n]; if (pick && this.rewards.play('', pick[0], pick[1] || Math.max(0, this.shotAt + AFTER_SHOT - this.ctx.currentTime))) return; this.cue(REWARDS[n]); }
+  private tickAt = -9; private pressAt = -9;
+  /** Pointing at a control: a dry fingernail on steel, 12 ms, far below everything else. on: the choice already made sounds a shade lower. */
+  uiTick(on = false) {
+    if (!this.ctx) return; const t = this.ctx.currentTime; if (t - this.tickAt < 0.028) return; this.tickAt = t; const o = this.direct, v = (on ? 0.82 : 1) * (0.985 + Math.random() * 0.03);
+    this.hiss(o, t, 'bandpass', 5200 * v, 3600 * v, 2.2, 0.012, 0.6, 0.0004); this.tone(o, t, 'triangle', 2350 * v, 1500 * v, 0.011, 0.21, 0.0004);
+  }
+  /** Pressing one: a small latch going home. heavy: the main action, with the weight of a cell door behind it. */
+  uiPress(heavy = false) {
+    if (!this.ctx) return; const t = this.ctx.currentTime; if (t - this.pressAt < 0.09) return; this.pressAt = this.tickAt = t; const o = this.direct;
+    this.hiss(o, t, 'bandpass', 2600, 1500, 1.6, 0.022, 0.7, 0.0005); this.tone(o, t, 'sine', heavy ? 190 : 260, heavy ? 58 : 120, heavy ? 0.13 : 0.05, heavy ? 0.8 : 0.55, 0.001);
+    this.hiss(o, t + 0.028, 'bandpass', heavy ? 1500 : 3400, heavy ? 800 : 2600, 2.4, heavy ? 0.05 : 0.016, heavy ? 0.5 : 0.34, 0.0005);
+    if (heavy) { this.tone(o, t + 0.028, 'triangle', 587, 575, 0.16, 0.09); this.hiss(o, t, 'lowpass', 1200, 200, 0.7, 0.09, 0.4); }
+  }
   /** Plays any sound written like the ones in rewards.ts. */
   cue(f: (s: Synth, t: number) => void) { if (!this.ctx) return; f({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
   step(at: At, vol: number, metal = false) { if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, (at ? 1.5 : 0.22) * vol, 190), v = 0.85 + Math.random() * 0.3; this.hiss(o, t, 'lowpass', 1500 * v, 300, 0.8, 0.075, 0.55); this.tone(o, t, 'sine', 105 * v, 48, 0.06, 0.6); if (metal) this.tone(o, t, 'triangle', 420 * v, 380, 0.09, 0.1); this.hiss(o, t + 0.045, 'highpass', 3200, 4200, 0.6, 0.035, 0.1); }
@@ -117,7 +130,7 @@ export class Sound {
       case 'bounce': this.tone(o, t, 'triangle', 900 + Math.random() * 300, 600, 0.09, 0.35); break;
       case 'plant': this.click(o, t, 1000, 0.7); this.tone(o, t, 'sine', 200, 110, 0.07, 0.4); break;
       case 'throw': this.hiss(o, t, 'bandpass', 700, 1700, 1.2, 0.13, 0.4, 0.03); break;
-      case 'ui': this.tone(o, t, 'triangle', 640, 700, 0.04, 0.2); break;
+      case 'ui': if (t - this.pressAt > 0.35) this.uiPress(); break; // a control that was clicked has already sounded
       case 'whiz': this.hiss(o, t, 'bandpass', 3800, 1100, 4, 0.12, 0.8, 0.02); break;
     }
   }
