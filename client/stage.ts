@@ -9,6 +9,7 @@ import { brushesFor, type Placed } from '../shared/objects.ts';
 import type { EntNet } from '../shared/protocol.ts';
 import type { Brush, Mat } from '../shared/world.ts';
 import { paint } from './models.ts';
+import { throwMat } from './motion.ts';
 import { tex } from './textures.ts';
 
 export type Quality = 'low' | 'high';
@@ -133,19 +134,21 @@ export class Stage {
     this.ghost.position.set(o.x, o.y + 0.3, o.z); this.ghost.rotation.y = (o.rot * Math.PI) / 12; this.ghostMat.color.setHex(ok ? 0x2fd67c : 0xf23c32);
   }
   // ---------- per frame ----------
+  /** Where a player's throwing hand is now, so that what they throw is seen leaving it. Only the picture is moved, and only briefly. */
+  handOf: (seat: number) => T.Vector3 | null = () => null;
   update(dt: number, build: boolean, zoneOpen: boolean, zone: [number, number], ents: EntNet[], cam: T.Camera, reveal: boolean) {
     this.time += dt; this.gate.visible = build; (this.gate.material as T.ShaderMaterial).uniforms.t.value = this.time; this.grid.visible = build;
     const z = this.zone, me = zone[this.side], foe = zone[1 - this.side], col = me > foe && me > 0 ? TEAM.me : foe > 0 ? TEAM.foe : 0xffd86b, k = Math.max(me, foe) / RULES.zoneHold;
     z.wall.visible = zoneOpen; (z.wall.material as T.ShaderMaterial).uniforms.c.value.setHex(col); (z.wall.material as T.ShaderMaterial).uniforms.o.value = 0.45 + 0.15 * Math.sin(this.time * 4); (z.ring.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.95 : 0.3; (z.ring.material as T.MeshBasicMaterial).color.setHex(zoneOpen ? col : 0xffffff); (z.fill.material as T.MeshBasicMaterial).color.setHex(col); (z.fill.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.12 + 0.4 * k : 0; z.fill.scale.setScalar(zoneOpen ? Math.max(k, 0.02) : 1);
     const seen = new Set<number>();
-    for (const e of ents) { if (e[1] === 'decoy' || e[1] === 'double') continue; seen.add(e[0]); let v = this.ents.get(e[0]); if (!v) { v = makeEnt(e, this.side); this.ents.set(e[0], v); this.scene.add(v.root); v.root.position.set(e[3], e[4], e[5]); } v.update(e, dt, cam, reveal && e[2] !== this.side); }
-    for (const [id, v] of this.ents) if (!seen.has(id)) { if (v.fade && v.fade(dt)) continue; this.scene.remove(v.root); this.ents.delete(id); }
+    for (const e of ents) { if (e[1] === 'decoy' || e[1] === 'double') continue; seen.add(e[0]); let v = this.ents.get(e[0]); if (!v) { v = makeEnt(e, this.side); this.ents.set(e[0], v); v.root.position.set(e[3], e[4], e[5]); const from = e[1] === 'nade' ? this.handOf(e[2]) : null; if (from && from.distanceTo(v.root.position) < 90) { v.from = new T.Group(); v.from.position.copy(from).sub(v.root.position); v.from.add(v.root); } this.scene.add(v.from ?? v.root); } v.from?.position.multiplyScalar(Math.exp(-dt * 11)); v.update(e, dt, cam, reveal && e[2] !== this.side); }
+    for (const [id, v] of this.ents) if (!seen.has(id)) { if (v.fade && v.fade(dt)) continue; this.scene.remove(v.from ?? v.root); this.ents.delete(id); }
   }
 }
 function skirt(x: number, y: number, z: number, hx: number, hz: number, rot: number) { const p = 15, g = new T.PlaneGeometry(hx * 2 + p * 2, hz * 2 + p * 2).toNonIndexed(); g.rotateX(-Math.PI / 2); g.rotateY(rot); g.translate(x, y, z); return g; }
 export function glowMat(color: number, o: number) { return new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { c: { value: new T.Color(color) }, o: { value: o } }, vertexShader: 'varying float v; void main(){v=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float v; uniform vec3 c; uniform float o; void main(){gl_FragColor=vec4(c,o*pow(1.-v,1.6));\n#include <colorspace_fragment>\n}' }); }
 
-interface EntView { root: T.Object3D; update(e: EntNet, dt: number, cam: T.Camera, reveal: boolean): void; fade?: (dt: number) => boolean }
+interface EntView { root: T.Object3D; from?: T.Group; update(e: EntNet, dt: number, cam: T.Camera, reveal: boolean): void; fade?: (dt: number) => boolean }
 function makeEnt(e: EntNet, side: number): EntView {
   const root = new T.Group(), col = e[2] === side ? TEAM.me : TEAM.foe, glow = paint(col, 0.4, 0, 1.4), dark = paint(0x2a3135, 0.5, 0.3), m = (g: T.BufferGeometry, mt: T.Material, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, mt); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
   const tag = new T.Sprite(new T.SpriteMaterial({ map: tex('puff'), color: 0xff5a36, depthTest: false, transparent: true, opacity: 0.8 })); tag.scale.setScalar(26); tag.visible = false;
@@ -168,7 +171,7 @@ function makeEnt(e: EntNet, side: number): EntView {
     case 'pad': { m(new T.CylinderGeometry(26, 29, 4, 6), dark, 0, 2); m(new T.CylinderGeometry(20, 20, 1, 6), glow, 0, 4.6); const ar = [0, 1].map((i) => { const c = m(new T.ConeGeometry(8, 11, 3), paint(0xffffff, 0.5, 0, 0.8), 0, 6, 7 - i * 13); c.rotation.x = -Math.PI / 2; c.scale.z = 0.12; return c; }); root.rotation.y = e[6]; return { root, update(n, dt) { t += dt; root.position.set(n[3], n[4], n[5]); ar.forEach((a, i) => (a.position.y = 6 + Math.max(0, Math.sin(t * 5 - i)) * 3)); } }; }
     case 'beacon': { m(new T.CylinderGeometry(9, 11, 4, 8), dark, 0, 2); const c = m(new T.OctahedronGeometry(5), glow, 0, 13); const r = m(new T.TorusGeometry(16, 0.7, 6, 32), glow, 0, 1); r.rotation.x = Math.PI / 2; root.add(tag); tag.position.y = 13; return { root, update(n, dt, _c, rv) { t += dt; root.position.set(n[3], n[4], n[5]); c.rotation.y = t * 3; c.position.y = 13 + Math.sin(t * 3) * 2; tag.visible = rv; } }; }
     default: { // nade, breach, sensor, dart
-      const k = e[1]; if (k === 'breach') { m(new T.BoxGeometry(9, 9, 9), paint(0xd9462c, 0.6)); m(new T.BoxGeometry(9.6, 2, 9.6), dark); } else if (k === 'nade') m(new T.CylinderGeometry(2.6, 2.6, 7, 10), [paint(0xd8d2c4), paint(0xd9462c), glow, paint(0x9a7bff, 0.4, 0, 1)][e[8]] ?? glow); else m(new T.SphereGeometry(4.6, 14, 10), dark);
+      const k = e[1]; if (k === 'breach') { m(new T.BoxGeometry(9, 9, 9), paint(0xd9462c, 0.6)); m(new T.BoxGeometry(9.6, 2, 9.6), dark); } else if (k === 'nade') m(new T.CylinderGeometry(2.6, 2.6, 7, 10), throwMat(e[8], glow)); else m(new T.SphereGeometry(4.6, 14, 10), dark);
       const l = m(new T.SphereGeometry(2, 10, 8), glow, 0, k === 'nade' ? 4 : 5); root.add(tag);
       const ring = k === 'breach' ? m(new T.SphereGeometry(1, 24, 16), new T.MeshBasicMaterial({ color: 0xff5a36, transparent: true, opacity: 0.1, depthWrite: false })) : null; if (ring) { ring.castShadow = false; ring.scale.setScalar(125); }
       return { root, update(n, dt, _c, rv) { t += dt; slide(n, dt, 40); if (k === 'nade') root.rotation.set(t * 9, t * 5, 0); l.visible = k === 'breach' ? t % 0.22 < 0.11 : t % 1 < 0.6; tag.visible = rv; } };

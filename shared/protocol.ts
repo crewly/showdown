@@ -4,6 +4,7 @@ import type { MoveConfig } from './config.ts';
 import type { ObjKind, Placed } from './objects.ts';
 import type { Cmd, PState } from './player.ts';
 import type { Fit, Fits } from './attachments.ts';
+import type { ActId } from './motions.ts';
 import type { WeaponId } from './weapons.ts';
 
 export type Phase = 'wait' | 'build' | 'count' | 'live' | 'over' | 'done';
@@ -14,7 +15,11 @@ export type EntKind = 'disc' | 'nade' | 'smoke' | 'breach' | 'sensor' | 'dart' |
 /** id, kind, owner, x, y, z, yaw, seconds left, state */
 export type EntNet = [number, EntKind, number, number, number, number, number, number, number];
 
-export interface Rival { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; duck: number; ground: boolean; weapon: WeaponId; fit: Fit; slide: boolean; alive: boolean; scope: number; reload: boolean; revealed: boolean; hp: number }
+export interface Rival { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; duck: number; ground: boolean; weapon: WeaponId; fit: Fit; slide: boolean; alive: boolean; scope: number; reload: boolean; revealed: boolean; hp: number;
+  act: [ActId, number] | null; // what the hands did last and how many seconds ago, while that still shows
+  hold: ActId | null; // held ready, not used yet
+  load: number; draw: number; // reload done and draw left, both 0 to 1
+}
 
 export type Ev =
   | { k: 'shot'; p: number; w: WeaponId; o: number[]; r: number[][]; fake?: boolean; quiet?: boolean } // ray: end x y z, normal x y z, surface
