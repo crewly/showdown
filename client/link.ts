@@ -23,7 +23,7 @@ export class LocalLink implements Link {
 
 export class SocketLink implements Link {
   local = false; onmsg: (m: ServerMsg) => void = () => {}; onstate: (s: string) => void = () => {}; private ws: WebSocket | null = null; private done = false; private tries = 0; private token = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  constructor(private server: string, private hello: { code: string; map: string; rounds: number; name: string; char: CharId; load: Loadout }) { queueMicrotask(() => this.open()); }
+  constructor(private server: string, private hello: { touch: boolean; code: string; map: string; rounds: number; name: string; char: CharId; load: Loadout }) { queueMicrotask(() => this.open()); }
   private open() {
     if (this.done) return; this.onstate(this.tries ? 'Waking the server. This can take a minute on a free host.' : 'Connecting');
     const ws = (this.ws = new WebSocket(`${this.server.replace(/^http/, 'ws').replace(/\/$/, '')}/ws`));

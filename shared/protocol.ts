@@ -9,7 +9,7 @@ import type { WeaponId } from './weapons.ts';
 
 export type Phase = 'wait' | 'build' | 'count' | 'live' | 'over' | 'done';
 export interface Loadout { primary: WeaponId; side: WeaponId; gad: [GadgetId, GadgetId]; fit?: Fits; skins?: Worn }
-export interface SeatInfo { name: string; char: CharId; bot: boolean; score: number; budget: number; ready: boolean; online: boolean; again: boolean; skins?: Worn }
+export interface SeatInfo { name: string; char: CharId; bot: boolean; score: number; budget: number; ready: boolean; online: boolean; again: boolean; cap: number; touch: boolean; skins?: Worn }
 
 export type EntKind = 'disc' | 'nade' | 'smoke' | 'breach' | 'sensor' | 'dart' | 'beacon' | 'gravity' | 'decoy' | 'double' | 'pad';
 /** id, kind, owner, x, y, z, yaw, seconds left, state */
@@ -25,7 +25,7 @@ export type Ev =
   | { k: 'step' | 'land' | 'jump' | 'slide' | 'dash' | 'reload' | 'draw'; p: number; x: number; y: number; z: number; vol: number; ripple?: boolean }
   | { k: 'obj'; o: Placed } | { k: 'objx'; id: number; broke: boolean } | { k: 'objh'; id: number; hp: number }
   | { k: 'glass'; id: number } | { k: 'phase'; id: number; on: boolean }
-  | { k: 'fx'; n: 'throw' | 'bounce' | 'boom' | 'pop' | 'ping' | 'hum' | 'tele' | 'scan' | 'pad' | 'smoke' | 'gravity' | 'beep' | 'plant' | 'jam'; p: number; x: number; y: number; z: number }
+  | { k: 'fx'; n: 'throw' | 'bounce' | 'boom' | 'pop' | 'ping' | 'hum' | 'tele' | 'scan' | 'pad' | 'smoke' | 'gravity' | 'beep' | 'plant' | 'jam' | 'ult'; p: number; x: number; y: number; z: number }
   | { k: 'deny'; why: string }
   | { k: 'round'; win: number; why: string } | { k: 'phasechange'; ph: Phase } | { k: 'zone' };
 

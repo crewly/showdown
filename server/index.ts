@@ -5,7 +5,7 @@ import { randomInt } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { TICK } from '../shared/config.ts';
+import { TICK, DEFAULT_LENGTH, MATCH_LENGTHS } from '../shared/config.ts';
 import { CHAR_IDS } from '../shared/characters.ts';
 import { DEFAULT_LOADOUT, Match, validLoadout, type Seat } from '../shared/match.ts';
 import { MAP_IDS } from '../shared/maps.ts';
@@ -54,13 +54,13 @@ wss.on('connection', (ws) => {
       if (room.people.length >= 2) return fail('That match is full.');
     } else {
       if (rooms.size >= MAX_ROOMS) return fail('The server is full. Try again in a few minutes.');
-      const rounds = [3, 5, 7, 9, 11, 13].includes(m.rounds) ? m.rounds : 7, c = newCode();
+      const rounds = MATCH_LENGTHS.includes(m.rounds) ? m.rounds : DEFAULT_LENGTH, c = newCode();
       room = { code: c, match: new Match({ map: MAP_IDS.includes(m.map) ? m.map : MAP_IDS[0], rounds, code: c, snapEvery: 2 }), people: [], idle: 0 };
       rooms.set(c, room);
     }
     const p = { token: m.token, seat: null as unknown as Seat, ws, gone: 0 };
     p.seat = room.match.join(typeof m.name === 'string' ? m.name : 'Player', CHAR_IDS.includes(m.char) ? m.char : 'vex', send(p), null, validLoadout(m.load) ?? DEFAULT_LOADOUT);
-    me = p; room.people.push(p);
+    p.seat.touch = m.touch === true; me = p; room.people.push(p);
     for (const q of room.people) room.match.sendFull(q.seat);
     if (room.people.length === 2) room.match.begin();
   });

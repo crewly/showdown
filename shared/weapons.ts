@@ -48,9 +48,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   shotgun: {
     id: 'shotgun', name: 'Doorman', kind: 'Pump shotgun', slot: 0, blurb: 'Owns a doorway. Loads shell by shell, so you can stop early.',
-    damage: 12, head: 1.5, leg: 0.9, pellets: 9, interval: 0.86, auto: false, mag: 6, reserve: 24, reload: 0.5, shellReload: true, draw: 0.5, speed: 0.92,
-    spread: 2.7, moveSpread: 0.4, airSpread: 0.9, duckMul: 0.92, bloom: 0, bloomMax: 0, bloomDecay: 5,
-    recoil: r(3.6, 0.4), recoilJitter: 0.5, recoilReturn: 6, near: 190, far: 620, farMul: 0.25, pen: 0, objMul: 1.3, range: 1800,
+    damage: 15, head: 1.5, leg: 0.9, pellets: 9, interval: 0.75, auto: false, mag: 6, reserve: 24, reload: 0.5, shellReload: true, draw: 0.5, speed: 0.96,
+    spread: 2.4, moveSpread: 0.4, airSpread: 0.9, duckMul: 0.92, bloom: 0, bloomMax: 0, bloomDecay: 5,
+    recoil: r(3.6, 0.4), recoilJitter: 0.5, recoilReturn: 6, near: 260, far: 700, farMul: 0.25, pen: 0, objMul: 1.3, range: 1800,
   },
   smg: {
     id: 'smg', name: 'Ratchet', kind: 'SMG', slot: 0, blurb: 'Fire while you strafe. Fades past mid range.',
@@ -61,18 +61,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   carbine: {
     id: 'carbine', name: 'Lancer', kind: 'Assault carbine', slot: 0, blurb: 'Stop, tap, win. Learn the spray and it pays you back.',
     damage: 24, head: 4.2, leg: 0.8, pellets: 1, interval: 0.085, auto: true, mag: 30, reserve: 90, reload: 2.3, draw: 0.6, speed: 0.87,
-    spread: 0.2, moveSpread: 4.4, airSpread: 8, duckMul: 0.75, bloom: 0.17, bloomMax: 1.5, bloomDecay: 5,
+    spread: 0.28, moveSpread: 4.4, airSpread: 8, duckMul: 0.75, bloom: 0.17, bloomMax: 1.5, bloomDecay: 5,
     recoil: r(0.55, 0.05, 0.85, 0.1, 1.15, -0.1, 1.2, -0.15, 1.05, 0.3, 0.8, 0.6, 0.45, 0.8, 0.3, 0.7, 0.3, -0.5, 0.25, -0.95, 0.25, -1.0, 0.25, -0.8, 0.25, -0.4, 0.25, 0.8, 0.25, 0.9, 0.25, 0.5), recoilJitter: 0.07, recoilReturn: 5, near: 1200, far: 2000, farMul: 0.8, pen: 1.4, objMul: 1, range: 4000,
   },
   longrifle: {
     id: 'longrifle', name: 'Longbow', kind: 'Precision rifle', slot: 0, blurb: 'One clean shot through a gap or a crate. Loads round by round.',
-    damage: 88, head: 2.5, leg: 0.75, pellets: 1, interval: 1.25, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
+    damage: 95, head: 2.5, leg: 0.75, pellets: 1, interval: 1.25, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
     spread: 4.5, moveSpread: 7, airSpread: 12, duckMul: 0.8, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(5, 0.3), recoilJitter: 0.3, recoilReturn: 4, near: 4000, far: 5000, farMul: 1, pen: 2.2, objMul: 1.5, zoom: 3.2, scopedSpread: 0.03, sight: 'tube', range: 5000,
   },
   ricochet: {
     id: 'ricochet', name: 'Bank Shot', kind: 'Break-open launcher', slot: 0, blurb: 'One round at a time. It bounces, and two walls make it lethal.',
-    damage: 70, head: 1.4, leg: 1, pellets: 1, interval: 0.3, auto: false, mag: 1, reserve: 16, reload: 1.3, draw: 0.5, speed: 0.92,
+    damage: 84, head: 1.4, leg: 1, pellets: 1, interval: 0.3, auto: false, mag: 1, reserve: 16, reload: 1.05, draw: 0.5, speed: 0.92,
     spread: 0.15, moveSpread: 0.3, airSpread: 0.6, duckMul: 1, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(1.6, 0.2), recoilJitter: 0.2, recoilReturn: 7, near: 4000, far: 5000, farMul: 1, pen: 0, objMul: 1, range: 4000,
   },
