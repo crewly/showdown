@@ -25,4 +25,5 @@ The server also serves the game itself, so its own address works too.
 - `shared/` rules that run on both sides: movement, weapons, building checks, gadgets, characters, bots, and the match referee
 - `client/` drawing, sound, input and menus
 - `server/` online matches
+- `shared/skins.ts` lists the skins, their odds and the crate rules. `client/skinart.ts` paints them. `client/inventory.ts` keeps them in the browser, behind an interface that a server could implement instead.
 - `shared/config.ts` holds the movement and match numbers. In a bot match, Menu, Tune movement changes them live.

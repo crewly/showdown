@@ -1,15 +1,16 @@
 // Builds one self-contained page (dist/showdown.html) and the server (dist/server.mjs).
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 mkdirSync('dist', { recursive: true });
-const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none', loader: { '.mp3': 'base64' } });
+const js = await build({ entryPoints: ['client/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, legalComments: 'none', loader: { '.mp3': 'base64', '.svg': 'text' } });
 const code = js.outputFiles[0].text.replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--');
-const html = readFileSync('client/index.html', 'utf8').replace('<!--STYLE-->', () => `<style>${readFileSync('client/style.css', 'utf8')}</style>`).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
+const html = readFileSync('client/index.html', 'utf8').replace('<!--STYLE-->', () => `<style>${readFileSync('client/style.css', 'utf8')}${readFileSync('client/locker.css', 'utf8')}</style>`).replace('<!--LOGO-->', () => readFileSync('client/brand/logo-stacked.svg', 'utf8')).replace('<!--SCRIPT-->', () => `<script>${code}</script>`);
 writeFileSync('dist/showdown.html', html);
 // The same page for a static host such as GitHub Pages. Set SHOWDOWN_SERVER to the online server's address to switch online play on.
 const server = process.env.SHOWDOWN_SERVER ?? '';
 if (server && !/^https?:\/\/[\w.:-]+$/.test(server)) throw new Error('SHOWDOWN_SERVER must look like https://example.onrender.com');
 mkdirSync('dist/site', { recursive: true });
+cpSync('client/brand/site', 'dist/site', { recursive: true }); // tab and home-screen icons
 writeFileSync('dist/site/index.html', server ? html.replace('<meta charset="utf-8">', `<meta charset="utf-8"><meta name="showdown-server" content="${server}">`) : html);
 await build({ entryPoints: ['server/index.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: 'dist/server.mjs', external: ['bufferutil', 'utf-8-validate'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" }, logLevel: 'warning' });
 console.log(`page ${(html.length / 1024).toFixed(0)} KB`);

@@ -10,9 +10,11 @@ import { Nav } from './nav.ts';
 import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
+import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
-import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
-import { fitted, STOCK_FITS, validFit } from './attachments.ts';
+import { validWorn } from './skins.ts';
+import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
+import { fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
@@ -40,7 +42,7 @@ export function validLoadout(l: unknown): Loadout | null {
   if (a.fit !== undefined && (typeof a.fit !== 'object' || !a.fit)) return null;
   const f = a.fit ?? STOCK_FITS, primary = validFit(a.primary, f.primary), side = validFit(a.side, f.side);
   if (!primary || !side) return null;
-  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side } };
+  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side }, skins: validWorn(a.skins) };
 }
 
 export class Match {
@@ -68,7 +70,7 @@ export class Match {
     return s;
   }
   begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
-  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch })); }
+  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
   /** How many placed objects this player may keep. */
   cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
   private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
@@ -92,7 +94,8 @@ export class Match {
       case 'sell': this.sell(s, m.id); return;
       case 'load': {
         const l = validLoadout(m.l);
-        if (l) { s.load = l; if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
+        if (l) { s.load = m.l.skins ? l : { ...l, skins: s.load.skins }; // a new loadout without skins keeps the old ones
+          if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
@@ -126,6 +129,7 @@ export class Match {
     if (!r.ok) { this.deny(s, r.why); return false; }
     s.budget -= OBJECTS[kind].cost;
     this.addObject(r.obj);
+    this.act(s, 'build');
     this.seatsChanged();
     return true;
   }
@@ -135,7 +139,8 @@ export class Match {
     s.budget += OBJECTS[o.kind].cost;
     this.removeObject(id, false); this.seatsChanged();
   }
-  private deny(s: Seat, why: string) { s.ev.push({ k: 'deny', why }); }
+  private denied = 0;
+  private deny(s: Seat, why: string) { this.denied++; s.ev.push({ k: 'deny', why }); }
 
   addObject(o: Placed) {
     o.id = this.nextId++;
@@ -186,7 +191,7 @@ export class Match {
   private spawn(s: Seat) {
     const a = this.map.spawns[s.id];
     s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = s.burnt = 0;
+    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.act = null; s.revealed = s.jammed = s.teleAt = s.scan = s.burnt = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
   overtime = false; // tied one win short of the match. The arena starts empty again
@@ -284,7 +289,8 @@ export class Match {
     if (out.reloadStart || out.reloadShell) this.sound(s, 'reload', 600, 0.8);
     if (out.padded) this.fx('pad', s.id, p.x, p.y, p.z);
     for (let i = 0; i < out.shots; i++) this.fire(s, c);
-    if (out.use >= 0) this.use(s, out.use);
+    if (out.dashed) this.act(s, 'dash');
+    if (out.use >= 0) { const a = actOf(p, out.use, this.outOf(s)), n = this.denied; this.use(s, out.use); if (a && n === this.denied) this.act(s, a); }
   }
 
   // ---------- shooting ----------
@@ -389,6 +395,8 @@ export class Match {
     e.t = 0; this.ents = this.ents.filter((a) => a !== e);
   }
   private spendBeacon(s: Seat) { const i = s.ps.gad.indexOf('beacon'); if (i >= 0) { s.ps.gadN[i] = 0; s.teleAt = 0; } }
+  private outOf(s: Seat): Out { return (k) => !!this.mine(s, k); }
+  private act(s: Seat, id: ActId) { s.act = { id, at: this.tick }; }
   mine(s: Seat, k: EntKind) { return this.ents.find((e) => e.o === s.id && e.k === k); }
 
   private use(s: Seat, i: number) {
@@ -440,9 +448,12 @@ export class Match {
     this.addObject(r.obj); this.fx('plant', s.id, r.obj.x, r.obj.y, r.obj.z);
     return true;
   }
+  /** The gun a copy is seen with. Copies never hold the blade. */
+  private shown(p: PState): [WeaponId, Fit] { const i = p.slot === 2 ? 0 : p.slot; return [p.weapons[i], p.fits[i]]; }
   private double(s: Seat, k: 'decoy' | 'double', life: number) {
     const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
+    // The guns in hand, since the loadout may already hold the choice for the next round
+    Object.assign(ps, { weapons: [...s.ps.weapons], fits: [...s.ps.fits], x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });
   }
   private ability(s: Seat, eye: V3, d: V3) {
@@ -576,7 +587,7 @@ export class Match {
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
         if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
-          const { primary: w, fit } = this.seats[e.o].load, def = fitted(w, fit?.primary); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
+          const [w, fit] = this.shown(p), def = fitted(w, fit); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
       } else if (e.k === 'beacon') {
         if (e.t <= 0) this.spendBeacon(own);
@@ -672,18 +683,20 @@ export class Match {
     const shown = this.tick < f.revealed || (d < this.smokeSight(s) && this.world.sees(eye, at) && this.smoked(eye, at));
     // A changed client must not be able to show a rival behind a wall, so a hidden rival is not sent at all
     if (this.phase === 'live' && p.alive && s.ps.alive && !shown) { if (this.inSight(s, f)) s.seen = this.tick; if (this.tick - s.seen > TICK / 2) return null; }
-    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0 };
+    const w = weaponOf(p), ago = f.act ? (this.tick - f.act.at) * DT : 0, acting = f.act && p.alive && ago < MOTION_TIME[motionOf(f.act.id)];
+    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0,
+      act: acting ? [f.act!.id, n2(ago)] : null, hold: this.phase === 'live' ? heldAct(p, [!!(p.prev & B.G1), !!(p.prev & B.G2), !!(p.prev & B.ABILITY)], this.outOf(f)) : null, load: p.reloadT > 0 ? n2(1 - p.reloadT / w.reload) : 0, draw: n2(Math.min(1, p.drawT / w.draw)) };
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;
-    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st]);
+    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st, ...(e.ps ? this.shown(e.ps) : [])] as EntNet);
     for (const s of this.seats) {
       s.send({ t: 's', k: this.tick, a: s.ack, me: s.ps, op: this.rival(s), en, ev: s.ev, ph: this.phase, tl: n2(this.left), zp: [n2(this.zone[0]), n2(this.zone[1])], zo: this.zoneOpen, pr: (this.tick < s.scan! ? 1 : 0) | (this.tick < s.jammed ? 2 : 0) | (s.teleAt ? 4 : 0) });
       s.ev = [];
     }
   }
 }
-export interface Seat { scan?: number; ult: number; ultAt: number; seen: number; touch: boolean }
+export interface Seat { scan?: number; ult: number; ultAt: number; seen: number; touch: boolean; act?: { id: ActId; at: number } | null }
 
 const qt = newTrace();
 /** Where a wall or crate dropped in a hurry goes: on the floor where you look, 62 to 170 units ahead. */

@@ -1,6 +1,6 @@
 // Gunshots and most rewards are files made by tools/sounds. Everything else is synthesised as it plays.
 import type { WeaponId } from '../shared/weapons.ts';
-import { REWARDS, type Reward } from './rewards.ts';
+import { REWARDS, type Reward, type Synth } from './rewards.ts';
 import { Guns, type GunId } from './gun-player.ts';
 import { AFTER_SHOT, GAME_GAIN, Rewards, type RewardEvent } from './reward-player.ts';
 import { sample } from './samples.ts';
@@ -69,7 +69,9 @@ export class Sound {
   }
   /** Small wins that sit on top of the ordinary sound of the action. */
   done(n: 'reload' | 'place') { if (this.ctx) this.rewards.play('', n); }
-  reward(n: Reward) { if (!this.ctx) return; const pick = CHOSEN[n]; if (pick && this.rewards.play('', pick[0], pick[1] || Math.max(0, this.shotAt + AFTER_SHOT - this.ctx.currentTime))) return; REWARDS[n]({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
+  reward(n: Reward) { if (!this.ctx) return; const pick = CHOSEN[n]; if (pick && this.rewards.play('', pick[0], pick[1] || Math.max(0, this.shotAt + AFTER_SHOT - this.ctx.currentTime))) return; this.cue(REWARDS[n]); }
+  /** Plays any sound written like the ones in rewards.ts. */
+  cue(f: (s: Synth, t: number) => void) { if (!this.ctx) return; f({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
   step(at: At, vol: number, metal = false) { if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, (at ? 1.5 : 0.22) * vol, 190), v = 0.85 + Math.random() * 0.3; this.hiss(o, t, 'lowpass', 1500 * v, 300, 0.8, 0.075, 0.55); this.tone(o, t, 'sine', 105 * v, 48, 0.06, 0.6); if (metal) this.tone(o, t, 'triangle', 420 * v, 380, 0.09, 0.1); this.hiss(o, t + 0.045, 'highpass', 3200, 4200, 0.6, 0.035, 0.1); }
   play(n: string, at: At = null, vol = 1) {
     if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, vol * (at ? 1.2 : 0.7), 260);
