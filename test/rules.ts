@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { DT, HULL, MOVE, RULES } from '../shared/config.ts';
 import type { CharId } from '../shared/characters.ts';
-import { Match } from '../shared/match.ts';
+import { DEFAULT_LOADOUT, Match } from '../shared/match.ts';
 import { MAPS, MAP_IDS, worldFor } from '../shared/maps.ts';
 import { rng } from '../shared/math.ts';
 import { LAYERS } from '../shared/nav.ts';
@@ -112,4 +112,12 @@ test('building comes every third round, and overtime starts from an empty arena'
   for (const w of [0, 1, 0]) next(w); assert.deepEqual(built, [1, 4, 7]); assert.equal(budgets[1][1] - budgets[0][1], RULES.behindBonus, 'behind on score at round 4');
   next(1); assert.deepEqual(m.seats.map((s) => s.score), [4, 4]); const old = [...m.objects.keys()]; assert.ok(old.length); while (at() === 'over') m.step(); assert.equal(at(), 'build'); assert.equal(m.overtime, true); assert.equal(m.objects.size, 0, 'arena cleared'); assert.equal(m.seats[0].budget - m.seats[1].budget, Math.round(RULES.budget * 0.25));
   next(0); while (at() === 'over') m.step(); assert.equal(at(), 'done'); m.begin(); assert.equal(m.overtime, false); assert.equal(m.round, 1);
+});
+test('a copy of a player holds the gun its owner really has, even out of sight and after a loadout change', () => {
+  let last: any; const m = new Match({ map: 'kiln', rounds: 9, seed: 4 }); m.join('a', 'wisp', silent, null, { ...DEFAULT_LOADOUT, primary: 'carbine' }); m.join('b', 'vex', (x: any) => { if (x.t === 's') last = x; }); m.begin();
+  while ((m.phase as string) !== 'live') { m.left = Math.min(m.left, 0.05); m.step(); }
+  const s = m.seats[0]; m.message(s, { t: 'load', l: { ...DEFAULT_LOADOUT, primary: 'shotgun' } } as any); assert.equal(s.load.primary, 'shotgun'); (m as any).double(s, 'decoy', 7);
+  const heard: string[] = [], all = (m as any).all.bind(m); (m as any).all = (e: any) => { if (e.fake) heard.push(e.w); all(e); };
+  for (let i = 0; i < 64 * 3; i++) m.step();
+  const e = last.en.find((x: any) => x[1] === 'decoy'); assert.equal(e[9], 'carbine'); assert.deepEqual(e[10], s.ps.fits[0]); assert.ok(heard.length); assert.ok(heard.every((w) => w === 'carbine'));
 });
