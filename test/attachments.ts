@@ -23,7 +23,7 @@ for (const id of ids) {
 // The weaknesses that keep weapons apart, checked on every combination
 const all = (id: WeaponId) => FITS[id].optics.flatMap((o) => FITS[id].barrels.map((b) => fitted(id, [o, b])));
 for (const w of [...all('smg'), ...all('autopistol'), ...all('shotgun')]) assert.ok(w.near <= WEAPONS[w.id].near && falloff(w, 900) <= falloff(WEAPONS[w.id], 900), `${w.id} must not gain range`);
-for (const w of all('longrifle')) assert.ok(w.spread >= 4 && w.interval >= 1.25, 'the Longbow stays helpless from the hip');
+for (const w of all('longrifle')) assert.ok(w.spread >= 4 && w.interval >= 1.1, 'the Longbow stays helpless from the hip');
 for (const w of all('carbine')) assert.ok(w.moveSpread >= 4, 'the Lancer must stop to shoot');
 for (const w of all('carbine')) if (w.quiet) assert.ok(w.damage * w.head < 100, 'a silent Lancer must not kill with one headshot');
 

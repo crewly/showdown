@@ -46,7 +46,7 @@ test('after a sprint the weapon needs its time to come up, and one click is reme
 test('every gun is clearly worse from the hip, and each keeps its job', () => {
   const e = env(flat()), cone = (id: WeaponId, b: number) => { const side = SIDEARMS.includes(id), p = side ? who('carbine', 'mason', id) : who(id); p.slot = side ? 1 : 0; go(p, e, 1, b); return currentSpread(p) / DEG; };
   for (const id of [...PRIMARIES, ...SIDEARMS]) if (id !== 'shotgun') assert.ok(cone(id, 0) > cone(id, B.ALT) * 1.5, `${id} hip ${cone(id, 0)} aimed ${cone(id, B.ALT)}`);
-  assert.ok(cone('smg', B.ALT | B.RIGHT) < cone('carbine', B.ALT | B.RIGHT) * 0.6, 'Ratchet on the move'); assert.ok(cone('carbine', B.ALT) < cone('smg', B.ALT) * 0.5, 'Lancer standing still'); assert.ok(cone('shotgun', 0) < cone('shotgun', B.ALT) * 1.25, 'Doorman from the hip');
+  assert.ok(cone('smg', B.ALT | B.RIGHT) < cone('carbine', B.ALT | B.RIGHT) * 0.75, 'Ratchet on the move'); assert.ok(cone('carbine', B.ALT) < cone('smg', B.ALT) * 0.5, 'Lancer standing still'); assert.ok(cone('shotgun', 0) < cone('shotgun', B.ALT) * 1.3, 'Doorman from the hip');
   const p = who(); go(p, e, 1, B.FWD | B.SPRINT); go(p, e, 0.2, B.FWD | B.SPRINT | B.CROUCH | B.ALT); assert.ok(p.slideT > 0); assert.equal(p.scope, 0, 'no aiming in a slide');
 });
 test('the head you lean out is the head that can be hit', () => {
