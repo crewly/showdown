@@ -51,6 +51,18 @@ const quiet: Lesson = {
   ],
 };
 
+// ---------- building ----------
+const mine = (d: Drill) => [...d.objects.values()].filter((o) => o.owner === 0);
+const build: Lesson = {
+  id: 'build', name: 'Build your side', line: 'Put up cover before a round, seen from above.', map: 'kiln', from: { x: -730, z: 0, yaw: EAST }, build: true,
+  steps: [
+    { say: 'Pick a piece, then click the floor of your half to place it.', touch: 'Drag a piece onto your half, then tap {place}.', why: 'Hatched floor has to stay open, so nobody gets walled in.', done: (d) => mine(d).length > 0 },
+    { say: 'Place another one, turned with {turn} or the mouse wheel.', touch: 'Drag out another, tap {turn}, then {place}.', done: (d) => { const l = mine(d); return l.some((o) => (o.rot - l[0].rot) % 12 !== 0); } },
+    { say: 'Take one back: point at it and press {remove}.', touch: 'Take one back: tap it, then tap {remove}.', why: `You get all of its money back. The ${RULES.budget} covers everything you have standing.`, start: (d) => { d.mem.had = mine(d).length; }, done: (d) => { const n = mine(d).length, had = d.get('had'); d.mem.had = n; return n < had; } },
+    { say: 'All set? Press {ready}.', touch: 'All set? Tap {ready}.', why: `You can have ${RULES.maxObjects} pieces, and they stay up until somebody breaks them. You build again every ${RULES.buildEvery} rounds.`, done: (d) => d.me.ready },
+  ],
+};
+
 // ---------- fighting ----------
 const A = { x: R.start, z: R.z, yaw: EAST };
 const spray = (d: Drill, n: number, need: number) => { // counts hits in the first n shots of each spray
@@ -67,8 +79,9 @@ const recoil: Lesson = {
 const cover: Lesson = {
   id: 'cover', name: 'Shoot through cover', line: 'Know what stops a bullet and what does not.', map: Y.id, from: A, load: { primary: 'carbine' },
   steps: [
-    { say: `The rival is behind a ${OBJECTS.crate.name.toLowerCase()}. Shoot straight through it.`, why: OBJECTS.crate.text, start: (d) => { d.clear(); d.rivalAt({ x: -60, z: R.z, yaw: WEST }, () => ({ b: B.CROUCH })); d.piece(1, 'crate', -120, R.z); }, done: dead },
+    { say: `The rival is behind a ${OBJECTS.crate.name.toLowerCase()}. Shoot straight through it.`, why: 'Wood and cell bars let bullets through. Concrete does not.', start: (d) => { d.clear(); d.rivalAt({ x: -60, z: R.z, yaw: WEST }, () => ({ b: B.CROUCH })); d.piece(1, 'crate', -120, R.z); }, done: dead },
     { say: `A ${OBJECTS.wall.name.toLowerCase()} stops this gun. Break it down, or go around.`, why: 'Everything that players place can be destroyed.', start: (d) => { d.clear(); d.rivalAt({ x: -60, z: R.z, yaw: WEST }); d.piece(1, 'wall', -120, R.z); }, done: dead },
+    { say: `The rival stands by a ${OBJECTS.drum.name.toLowerCase()}. Shoot the drum.`, why: OBJECTS.drum.text, start: (d) => { d.clear(); d.rivalAt({ x: -40, z: R.z, yaw: WEST }); d.piece(1, 'drum', -90, R.z + 50); }, done: (d) => d.ev('objx').some((e) => e.broke) },
   ],
 };
 const parts: Lesson = {
@@ -121,7 +134,7 @@ export interface Group { id: string; name: string; text: string; lessons: (Lesso
 export const GROUPS: Group[] = [
   { id: 'start', name: 'Start here', text: 'Three minutes, then your first match. Everything else can wait.', lessons: [basics, FIRST] },
   { id: 'move', name: 'Movement', text: 'What separates good players from new ones.', lessons: [slide, quiet] },
-  { id: 'fight', name: 'Fighting', text: 'Bullets, cover and the capture zone.', lessons: [zone, recoil, cover, parts] },
+  { id: 'fight', name: 'Fighting', text: 'Building, bullets and the capture zone.', lessons: [build, zone, recoil, cover, parts] },
   { id: 'char', name: 'Characters', text: 'Each has a passive that is always on, an ability and an ultimate.', lessons: CHAR_IDS.map(character) },
   { id: 'gad', name: 'Gadgets', text: 'You carry two. Learn to use each one and to beat it.', lessons: GADGET_IDS.map(gadget) },
   { id: 'gun', name: 'Weapons', text: 'One primary, one sidearm and the blade.', lessons: [...PRIMARIES, ...SIDEARMS, 'blade' as WeaponId].map(gun) },

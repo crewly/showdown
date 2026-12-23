@@ -30,7 +30,7 @@ export type Ev =
   | { k: 'die'; p: number; by: number; w: string; head: boolean; x: number; y: number; z: number; dx: number; dz: number }
   | { k: 'step' | 'land' | 'jump' | 'slide' | 'dash' | 'reload' | 'draw'; p: number; x: number; y: number; z: number; vol: number; ripple?: boolean }
   | { k: 'obj'; o: Placed } | { k: 'objx'; id: number; broke: boolean } | { k: 'objh'; id: number; hp: number }
-  | { k: 'glass'; id: number } | { k: 'phase'; id: number; on: boolean }
+  | { k: 'phase'; id: number; on: boolean }
   | { k: 'fx'; n: 'throw' | 'bounce' | 'boom' | 'pop' | 'ping' | 'hum' | 'tele' | 'scan' | 'pad' | 'smoke' | 'gravity' | 'beep' | 'plant' | 'jam' | 'ult'; p: number; x: number; y: number; z: number }
   | { k: 'deny'; why: string }
   | { k: 'round'; win: number; why: string } | { k: 'phasechange'; ph: Phase } | { k: 'zone' };
