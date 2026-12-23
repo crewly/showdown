@@ -9,7 +9,7 @@ export function paint(color: number, rough = 0.6, metal = 0, glow = 0): T.MeshSt
   if (!m) { m = new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal }); if (glow) { m.emissive.setHex(color); m.emissiveIntensity = glow; } mats.set(k, m); }
   return m;
 }
-const STEEL = () => paint(0x59626a, 0.36, 0.55), DARK = () => paint(0x23292d, 0.6, 0.25), LIGHT = () => paint(0xc3cacb, 0.3, 0.6), GRIP = () => paint(0x33302f, 0.85);
+const STEEL = () => paint(0x7d8890, 0.32, 0.6), DARK = () => paint(0x3c454b, 0.5, 0.35), LIGHT = () => paint(0xd2d8d8, 0.25, 0.7), GRIP = () => paint(0x4a4542, 0.85);
 
 /** A box with softened edges, so light catches the corners. */
 function bevel(w: number, h: number, d: number, b = 0.12): T.BufferGeometry {

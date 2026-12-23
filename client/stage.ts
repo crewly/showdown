@@ -50,8 +50,8 @@ function grounded(m: T.MeshStandardMaterial) {
 export class Stage {
   scene = new T.Scene(); sun: T.DirectionalLight; root = new T.Group(); private objs = new Map<number, { g: T.Group; o: Placed }>(); private ents = new Map<number, EntView>();
   private zone!: { ring: T.Mesh; wall: T.Mesh; fill: T.Mesh }; private gate!: T.Mesh; private grid!: T.Mesh; time = 0; private mats: Record<string, T.MeshStandardMaterial> = {}; ghost: T.Group; private ghostMat: T.MeshBasicMaterial; private ghostKey = '';
-  constructor(public map: MapDef, public quality: Quality, public side: number) {
-    const L = map.look, S = this.scene; S.add(this.root);
+  constructor(public map: MapDef, public quality: Quality, public side: number, env: T.Texture | null = null) {
+    const L = map.look, S = this.scene; S.add(this.root); S.environment = env; S.environmentIntensity = 0.25;
     S.fog = new T.Fog(L.haze, 900, 4200); S.background = new T.Color(L.haze);
     S.add(new T.HemisphereLight(L.sky, L.floor, 1.25)); S.add(new T.AmbientLight(L.sun, 0.35));
     const sun = (this.sun = new T.DirectionalLight(L.sun, 3.3)); sun.position.set(-520, 1150, 640); S.add(sun, sun.target);
@@ -157,7 +157,7 @@ function makeEnt(e: EntNet, side: number): EntView {
         transparent: true, depthWrite: false, side: T.FrontSide, uniforms: { r: { value: 1 }, t: { value: 0 }, o: { value: 1 }, c: { value: new T.Vector3() }, cam: { value: new T.Vector3() }, col: { value: new T.Color(0xdcd6cc).lerp(new T.Color(col), 0.12) } },
         vertexShader: 'varying vec3 w; void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
         fragmentShader: `varying vec3 w; uniform float r,t,o; uniform vec3 c,cam,col; float h(vec3 p){return fract(sin(dot(p,vec3(17.1,113.5,71.7)))*43758.5);} float n(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
-          void main(){ vec3 d=normalize(w-cam),q=cam-c; float b=dot(q,d),g=b*b-dot(q,q)+r*r; if(g<=0.)discard; float s=sqrt(g),a=max(-b-s,0.),e=-b+s,l=max(e-a,0.)/r; vec3 p=(cam+d*a-c)/r; float k=n(p*3.+vec3(0,-t*.25,t*.1))*.6+n(p*7.-t*.2)*.4; float f=1.-exp(-l*(2.6+3.*k)); f=smoothstep(.12,.72,f*(.72+.55*k)); vec3 sh=col*(.72+.34*k+.16*p.y); gl_FragColor=vec4(sh,f*o);
+          void main(){ vec3 d=normalize(w-cam),q=cam-c; float b=dot(q,d),g=b*b-dot(q,q)+r*r; if(g<=0.)discard; float s=sqrt(g),a=max(-b-s,0.),e=-b+s,l=max(e-a,0.)/r; float T=1.,k0=.5,hy=0.; vec3 acc=vec3(0.); float st=(e-a)/7.; for(int i=0;i<7;i++){ vec3 p=(cam+d*(a+st*(float(i)+.5))-c)/r; float R=length(p); float k=n(p*2.6+vec3(0,-t*.22,t*.08)+c*.01)*.62+n(p*6.5-t*.18)*.38; float den=smoothstep(1.,.62,R+(k-.5)*.75)*9.; float A=1.-exp(-den*st/r); vec3 sh=col*(.66+.42*k+.2*p.y); acc+=T*A*sh; T*=1.-A; } float f=1.-T; if(f<.01)discard; gl_FragColor=vec4(acc/max(f,.001),f*o);
           #include <colorspace_fragment>
           }`,
       });

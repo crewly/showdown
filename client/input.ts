@@ -1,0 +1,40 @@
+// Turns keyboard, mouse or touch into the same button bits and view angles.
+import { B } from '../shared/player.ts';
+import { clamp, wrap } from '../shared/math.ts';
+import type { Settings, Action } from './settings.ts';
+
+const BITS: Partial<Record<Action, number>> = { fwd: B.FWD, back: B.BACK, left: B.LEFT, right: B.RIGHT, jump: B.JUMP, crouch: B.CROUCH, sprint: B.SPRINT, reload: B.RELOAD, ability: B.ABILITY, g1: B.G1, g2: B.G2 };
+export class Input {
+  yaw = 0; pitch = 0; dx = 0; dy = 0; slot = -1; active = false; scale = 1; friction = 1; onAction: (a: Action | 'place' | 'remove' | `item${number}` | 'wheel+' | 'wheel-') => boolean = () => false; onLockLost = () => {}; locked = false; touch: boolean;
+  private keys = new Set<Action>(); private mouse = 0; private tap = 0; private stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }; private looks = new Map<number, { x: number; y: number }>(); private tbits = 0; private crouchOn = false; private noLock = false; private off: (() => void)[] = [];
+  constructor(private el: HTMLElement, private s: Settings, touch: boolean) {
+    this.touch = touch; const on = <K extends keyof WindowEventMap>(t: EventTarget, k: K | string, f: (e: any) => void, o?: AddEventListenerOptions) => { t.addEventListener(k, f, o); this.off.push(() => t.removeEventListener(k, f, o)); };
+    on(window, 'keydown', (e: KeyboardEvent) => { if (!this.active || (e.target as HTMLElement).tagName === 'INPUT') return; if (['Tab', 'Space', 'AltLeft', 'Slash', 'Quote'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyC')) e.preventDefault(); if (e.repeat) return; if (/^Digit\d$/.test(e.code) && this.onAction(`item${+e.code[5]}`)) return; for (const a in this.s.binds) if (this.s.binds[a as Action] === e.code) this.press(a as Action); });
+    on(window, 'keyup', (e: KeyboardEvent) => { for (const a in this.s.binds) if (this.s.binds[a as Action] === e.code) this.keys.delete(a as Action); });
+    on(window, 'blur', () => { this.release(); });
+    on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === el; if (this.locked && !l) { this.locked = false; this.release(); this.onLockLost(); } this.locked = l; });
+    on(document, 'mousemove', (e: MouseEvent) => { if (this.active && (this.locked || this.noLock) && !this.touch) this.turn(e.movementX, e.movementY, 0.00115 * this.s.sens); });
+    on(el, 'mousedown', (e: MouseEvent) => { if (!this.active || this.touch) return; if (!this.locked && !this.noLock) { this.lock(); return; } if (e.button === 0) { if (!this.onAction('place')) { this.mouse |= B.FIRE; this.tap |= B.FIRE; } } if (e.button === 2) { if (!this.onAction('remove')) this.mouse |= B.ALT; } });
+    on(window, 'mouseup', (e: MouseEvent) => { if (e.button === 0) this.mouse &= ~B.FIRE; if (e.button === 2) this.mouse &= ~B.ALT; }); on(el, 'contextmenu', (e: Event) => e.preventDefault());
+    on(el, 'wheel', (e: WheelEvent) => { if (this.active) { e.preventDefault(); this.onAction(e.deltaY > 0 ? 'wheel+' : 'wheel-'); } }, { passive: false });
+    // Touch: left third is the stick, the rest turns the view. Buttons are separate elements.
+    on(el, 'touchstart', (e: TouchEvent) => { if (!this.active) return; e.preventDefault(); this.touch = true; for (const t of e.changedTouches) if (t.clientX < innerWidth * 0.38 && this.stick.id < 0) this.stick = { id: t.identifier, x: t.clientX, y: t.clientY, dx: 0, dy: 0 }; else this.looks.set(t.identifier, { x: t.clientX, y: t.clientY }); }, { passive: false });
+    on(window, 'touchmove', (e: TouchEvent) => { if (!this.active) return; for (const t of e.changedTouches) { if (t.identifier === this.stick.id) { let dx = t.clientX - this.stick.x, dy = t.clientY - this.stick.y; const l = Math.hypot(dx, dy), m = 62; if (l > m) { this.stick.x += (dx * (l - m)) / l; this.stick.y += (dy * (l - m)) / l; dx *= m / l; dy *= m / l; } this.stick.dx = dx / m; this.stick.dy = dy / m; } const q = this.looks.get(t.identifier); if (q) { this.turn(t.clientX - q.x, t.clientY - q.y, 0.0052 * this.s.touchSens * this.friction); q.x = t.clientX; q.y = t.clientY; } } }, { passive: false });
+    const end = (e: TouchEvent) => { for (const t of e.changedTouches) { if (t.identifier === this.stick.id) this.stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }; this.looks.delete(t.identifier); } }; on(window, 'touchend', end); on(window, 'touchcancel', end);
+  }
+  get stickView() { return this.stick; }
+  /** Connects an on-screen button. Dragging from it also turns the view, so the thumb never has to lift. */
+  button(el: HTMLElement, a: Action | 'fire' | 'alt' | 'place' | 'remove', mode: 'hold' | 'tap' | 'toggle' = 'hold') {
+    const bit = a === 'fire' ? B.FIRE : a === 'alt' ? B.ALT : (BITS[a as Action] ?? 0);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); const t = e.changedTouches[0]; if (mode === 'hold') this.looks.set(t.identifier, { x: t.clientX, y: t.clientY }); if (mode === 'toggle') { this.tbits ^= bit; el.classList.toggle('on', !!(this.tbits & bit)); return; } el.classList.add('on'); if (bit) { this.tbits |= bit; this.tap |= bit; } else this.press(a as Action); }, { passive: false });
+    const up = (e: TouchEvent) => { e.preventDefault(); if (mode === 'toggle') return; el.classList.remove('on'); this.tbits &= ~bit; }; el.addEventListener('touchend', up); el.addEventListener('touchcancel', up);
+  }
+  private press(a: Action) { if (this.onAction(a)) return; this.keys.add(a); if (BITS[a]) this.tap |= BITS[a]!; if (a === 'w1') this.slot = 0; if (a === 'w2') this.slot = 1; if (a === 'w3') this.slot = 2; }
+  turn(mx: number, my: number, k: number) { if (Math.abs(mx) > 900 || Math.abs(my) > 900) return; const x = mx * k * this.scale, y = my * k * this.scale; this.yaw = wrap(this.yaw - x); this.pitch = clamp(this.pitch - y, -1.54, 1.54); this.dx += x; this.dy += y; }
+  lock() { if (this.touch) return; try { const p = this.el.requestPointerLock({ unadjustedMovement: true } as any) as unknown as Promise<void> | undefined; p?.catch?.(() => { try { const q = this.el.requestPointerLock() as unknown as Promise<void> | undefined; q?.catch?.(() => { this.noLock = true; }); } catch { this.noLock = true; } }); } catch { this.noLock = true; } }
+  unlock() { this.locked = false; if (document.pointerLockElement) document.exitPointerLock(); this.release(); }
+  release() { this.keys.clear(); this.mouse = this.tap = this.tbits = 0; this.stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }; this.looks.clear(); document.querySelectorAll('.tb.on').forEach((e) => e.classList.remove('on')); }
+  /** Buttons for this tick. A quick tap between two ticks still counts for one. */
+  bits(): number { let b = this.mouse | this.tbits | this.tap; this.tap = 0; for (const a of this.keys) b |= BITS[a] ?? 0; const s = this.stick; if (s.id >= 0) { const l = Math.hypot(s.dx, s.dy); if (l > 0.22) { const a = Math.round(Math.atan2(s.dx, -s.dy) / (Math.PI / 4)); b |= [B.FWD, B.FWD | B.RIGHT, B.RIGHT, B.BACK | B.RIGHT, B.BACK][Math.abs(a)] ?? 0; if (a < 0 && Math.abs(a) < 4) b = (b & ~B.RIGHT) | B.LEFT; if (l > 0.92 && Math.abs(a) <= 1) b |= B.SPRINT; } } if (!this.active) return 0; return b; }
+  destroy() { for (const f of this.off) f(); this.unlock(); }
+}
