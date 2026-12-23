@@ -3,6 +3,7 @@ import * as T from 'three';
 import { CHARACTERS, type CharId } from '../shared/characters.ts';
 import type { Fit } from '../shared/attachments.ts';
 import { clamp } from '../shared/math.ts';
+import { bodyShape } from '../shared/hit.ts';
 import type { ActId } from '../shared/motions.ts';
 import type { Worn } from '../shared/skins.ts';
 import type { WeaponId } from '../shared/weapons.ts';
@@ -174,7 +175,7 @@ export function buildGun(id: WeaponId): Gun {
 export interface Body { root: T.Group; update(dt: number, s: BodyState): void; setGun(w: WeaponId, fit?: Fit): void; muzzle(o: T.Vector3): T.Vector3; dispose(): void;
   fire(w: WeaponId): void; flinch(): void; hand(o: T.Vector3): T.Vector3 } // hand is the free one, the one that throws
 export interface BodyState { x: number; y: number; z: number; yaw: number; pitch: number; vx: number; vz: number; duck: number; ground: boolean; slide: boolean; dead: number; fallX: number; fallZ: number;
-  vy?: number; act?: [ActId, number] | null; hold?: ActId | null; load?: number; draw?: number; scope?: number }
+  vy?: number; act?: [ActId, number] | null; hold?: ActId | null; load?: number; draw?: number; scope?: number; lean?: number; sprintT?: number; vault?: boolean }
 
 /** A figure whose head, trunk and legs line up with the hit shapes in shared/hit.ts. */
 export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fit?: Fit, worn: Worn = {}): Body {
@@ -203,7 +204,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), up = V(0, 1, 0), tmp = V(), tmp2 = V();
   const mount = () => { hold.clear(); gun.root.scale.setScalar(1.12); gun.root.traverse((o) => { o.castShadow = true; }); hold.add(gun.root); };
   mount();
-  let phase = 0, swing = 0, lean = 0, flinch = 0, land = 0, air = false, fell = 0, tilt = 0, aim = 0, brace = 0, slash = 1, side = 1, since = 9;
+  let phase = 0, swing = 0, lean = 0, flinch = 0, land = 0, air = false, fell = 0, tilt = 0, aim = 0, brace = 0, climb = 0, slash = 1, side = 1, since = 9;
   const free = new Hand(SEEN), items = new Items(glow, true), palm = V(-6, 14, -16); arms[1].g.add(items.root);
   const limb = (m: T.Mesh, a: T.Vector3, b: T.Vector3) => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(up, tmp2.copy(b).sub(a).normalize()); };
   return {
@@ -221,24 +222,27 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
       const ease = (k: number) => 1 - Math.exp(-dt * k), load = s.load ?? 0; since += dt; flinch *= Math.exp(-dt * 11); land *= Math.exp(-dt * 9); slash = Math.min(1, slash + dt / 0.3);
       if (!s.ground) { air = true; fell = s.vy ?? 0; } else if (air) { air = false; land = clamp(-fell / 420, 0, 1); }
       free.update(dt, s.act?.[0] ?? null, s.act?.[1] ?? 0, s.hold ?? null); items.show(s.dead > 0 ? null : free.item); const turn = free.p[3] * free.w;
-      tilt += ((load > 0 ? 1 : 0) - tilt) * ease(14); aim += ((s.scope ?? 0) - aim) * ease(16); brace += ((s.slide && since > 0.35 && !load ? 1 : 0) - brace) * ease(12);
+      tilt += ((load > 0 ? 1 : 0) - tilt) * ease(14); aim += ((s.scope ?? 0) - aim) * ease(16); brace += ((s.slide && since > 0.35 && !load ? 1 : 0) - brace) * ease(12); climb += ((s.vault ? 1 : 0) - climb) * ease(20); const low = s.sprintT ?? 0;
       const d = s.duck, hipY = 32 - 15 * d + Math.abs(Math.sin(phase)) * 1.6 * swing - land * 2.2;
-      hips.position.y = hipY; torso.position.y = 2 - 1.5 * d; torso.scale.y = 1; head.position.y = 30 - 1.6 * d; torso.rotation.set(-0.16 * d - f * 0.1, turn, -lean * 0.12); torso.position.x = head.position.y * Math.sin(torso.rotation.z) * 0.85; torso.position.z = -head.position.y * Math.sin(torso.rotation.x) * 0.85; // leans from the hips, so the head stays where shots count
-      head.rotation.set(s.pitch * 0.6, -turn, flinch * 0.22); // the head keeps looking ahead while the trunk turns
+      hips.position.y = hipY; torso.position.y = 2 - 1.5 * d; torso.scale.y = 1; head.position.y = 30 - 1.6 * d; const tall = head.position.y, h = bodyShape(d, s.lean ?? 0), bend = Math.asin(clamp(h.side / tall, -0.9, 0.9)), sway = -lean * 0.12;
+      torso.rotation.set(-0.16 * d - f * 0.1, turn, sway - bend, 'ZXY'); torso.position.y += tall * (1 - Math.cos(bend)) + h.headY - bodyShape(d).headY; torso.position.x = tall * Math.sin(sway) * 0.85; torso.position.z = -head.position.y * Math.sin(torso.rotation.x) * 0.85; // leans from the hips, so the head stays where shots count. Peeking bends at the waist until the head is where the hit shape has it
+      head.rotation.set(s.pitch * 0.6, -turn, flinch * 0.22 + bend * 0.45); // the head keeps looking ahead while the trunk turns
       legs.forEach((l, i) => {
         const a = phase + i * Math.PI, sw = Math.sin(a) * swing, lift = Math.max(0, Math.cos(a)) * swing, dir = f >= -0.1 ? 1 : -1;
         let th = sw * 0.75 * Math.min(1, Math.abs(f) + 0.15) * dir + d * 1.25, sh = -lift * 0.95 - d * 2.05; const out = sw * 0.4 * r; th += land * 0.45; sh -= land * 0.8;
         if (!s.ground) { th = 0.5 + i * 0.35 + d * 0.8; sh = -0.9 - d; } if (s.slide) { th = i ? 1.5 : 1.15; sh = i ? -0.2 : -1.6; }
         l.th.rotation.set(th, 0, out); l.sh.rotation.x = sh; l.ft.rotation.x = -(th + sh) * 0.8;
       });
-      hold.position.set(5.2, 17 - Math.sin(phase * 2) * 0.4 * swing, -9 + kick * 2.5); hold.rotation.set(s.pitch * 0.95 + 0.16 * d + kick * 0.15, 0.06, 0);
+      hold.position.set(5.2, 17 - Math.sin(phase * 2) * 0.4 * swing, -9 + kick * 2.5); hold.rotation.set(s.pitch * 0.95 * (1 - low) + 0.16 * d + kick * 0.15 - low * 0.5, 0.06 + low * 0.75, low * 0.2); hold.position.y -= low * 1.5; hold.position.z += low * 1.5; // sprinting carries it low across the chest, and it is level again exactly when it can fire
       // The weapon comes up after a swap, tips over for a reload, comes to the eye to aim, and stays on its line while the trunk turns
       const up1 = (s.draw ?? 0) ** 2, cut = Math.sin(slash * Math.PI); hold.position.x -= aim * 2.6 + cut * 7 * (side > 0 ? 1 : 0.3); hold.position.y += aim * 3 - up1 * 7 - tilt * 1.5 + cut * 3 - land * 1.5; hold.position.z -= cut * 5; hold.rotation.x += tilt * 0.3 - up1 * 0.9; hold.rotation.y += cut * 1.1 * side - turn; hold.rotation.z += tilt * 0.35 + flinch * 0.15; if (turn) hold.position.applyAxisAngle(up, -turn);
       const pull = clamp((load - 0.1) / 0.25, 0, 1) - clamp((load - 0.5) / 0.18, 0, 1); if (gun.parts.mag) gun.parts.mag.position.y = -pull * 7;
       for (let i = 0; i < 2; i++) {
         const A = arms[i], h = i === 0 ? gun.hand : gun.off; A.g.updateMatrix(); const t = h ? tmp.set(...h).multiplyScalar(1.12).applyEuler(hold.rotation).add(hold.position).sub(A.g.position).clone() : V(2, -18, 2 + sw2(phase) * 6 * swing);
         if (i) { // the free hand: to the belt and back in a reload, out for balance in a slide, or wherever the motion takes it
-          t.lerp(tmp.set(1, -15, -5), pull).lerp(tmp.set(-9, -9, 7), brace); t.lerp(tmp.set(free.p[0], free.p[1], free.p[2]).sub(A.g.position), free.w); palm.copy(t); items.root.position.copy(t);
+          t.lerp(tmp.set(1, -15, -5), pull).lerp(tmp.set(-9, -9, 7), brace).lerp(tmp.set(1, -15, -12), climb); // a bent trunk lifts one shoulder, so the hand is kept below the top of the head
+          const cap = (tall * Math.cos(bend) - 1 + free.p[0] * Math.sin(bend)) / Math.cos(bend);
+          t.lerp(tmp.set(free.p[0], Math.min(free.p[1], cap), free.p[2]).sub(A.g.position), free.w); palm.copy(t); items.root.position.copy(t);
         }
         const el = t.clone().multiplyScalar(0.5); el.y -= 5; el.x += i === 0 ? 3.5 : -3; limb(A.up, V(0, 0, 0), el); limb(A.lo, el, t);
       }
