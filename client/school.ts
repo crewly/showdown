@@ -176,7 +176,7 @@ export class School {
     this.spray.classList.toggle('hide', !on); if (!on) return; const w = weaponOf(g.me), n = Math.min(14, w.recoil.length), at = Math.min(n - 1, Math.floor(g.me.shot)); if (at === this.drawn) return; this.drawn = at;
     const c = this.spray, q = Math.min(3, devicePixelRatio || 1), W = c.clientWidth, H = c.clientHeight; if (!W) { this.drawn = -1; return; } c.width = W * q; c.height = H * q; const x = c.getContext('2d')!; x.scale(q, q); const pts: [number, number][] = [[0, 0]]; for (let i = 0; i < n; i++) { const [a, b] = pts[i]; pts.push([a - w.recoil[i][1], b + w.recoil[i][0]]); }
     const mx = Math.max(...pts.map((p) => Math.abs(p[0])), 1), my = pts[n][1], k = Math.min((W / 2 - 14) / mx, (H - 48) / my), X = (i: number) => W / 2 + pts[i][0] * k, Y = (i: number) => 34 + pts[i][1] * k;
-    x.fillStyle = '#f3ead8'; x.font = '600 14px "Barlow Semi Condensed", sans-serif'; x.textAlign = 'center'; x.fillText('Pull this way', W / 2, 18); x.strokeStyle = 'rgba(243,234,216,.55)'; x.lineWidth = 2; x.setLineDash([3, 4]); x.beginPath(); for (let i = 0; i <= n; i++) x.lineTo(X(i), Y(i)); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#f3ead8'; x.font = '600 14px Archivo, sans-serif'; x.textAlign = 'center'; x.fillText('Pull this way', W / 2, 18); x.strokeStyle = 'rgba(243,234,216,.55)'; x.lineWidth = 2; x.setLineDash([3, 4]); x.beginPath(); for (let i = 0; i <= n; i++) x.lineTo(X(i), Y(i)); x.stroke(); x.setLineDash([]);
     for (let i = 0; i <= n; i++) { x.fillStyle = i <= at && g.me.shot > 0 ? '#ffd86b' : '#f3ead8'; x.beginPath(); x.arc(X(i), Y(i), i === at && g.me.shot > 0 ? 5 : 2.6, 0, 7); x.fill(); }
   }
 }

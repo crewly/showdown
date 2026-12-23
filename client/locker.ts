@@ -78,6 +78,6 @@ export function rewardCard(parent: HTMLElement, r: Reward, waiting: number, snd:
   const step = () => {
     if (!box.isConnected) return; const u = Math.min(1, (performance.now() - T0) / len), v = r.from + (end - r.from) * (1 - (1 - u) ** 2), full = Math.floor(v / CRATE.cost), here = v - full * CRATE.cost; bar.style.width = `${u >= 1 ? r.to : here}%`; const k = Math.floor(v / 9); if (k !== last && len > 1) { last = k; snd.cue(CRATE_SOUNDS.fill(here / CRATE.cost)); }
     if (full > got) { got = full; snd.cue(CRATE_SOUNDS.earned); box.classList.add('full'); } note.textContent = `${Math.round(u >= 1 ? r.to : here)} of ${CRATE.cost} points to the next crate`; if (u < 1) { requestAnimationFrame(step); return; }
-    if (waiting) { const b = h('button', 'go', r.crates ? `You earned a crate. Open it` : `Open a crate (${waiting})`, box); b.id = 'lk-earned'; b.onclick = open; if (!r.crates) b.classList.add('alt'); }
+    if (waiting) { const b = h('button', 'go', r.crates ? 'Open your new crate' : `Open a crate (${waiting})`, box); b.id = 'lk-earned'; b.onclick = open; if (!r.crates) b.classList.add('alt'); }
   }; step();
 }
