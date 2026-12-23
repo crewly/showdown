@@ -4,23 +4,24 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RULES } from '../shared/config.ts';
 import { GRAV_H, GRAV_R, SMOKE_R } from '../shared/gadgets.ts';
 import type { MapDef } from '../shared/maps.ts';
-import { brushesFor, type Placed } from '../shared/objects.ts';
+import { brushesFor, DRUM, OBJECTS, type Placed } from '../shared/objects.ts';
 import type { EntNet } from '../shared/protocol.ts';
 import { boxBrush } from '../shared/world.ts';
 import { brushGeo, buildHall, Paintwork } from './hall.ts';
 import { paint } from './models.ts';
+import { buildPiece } from './pieces.ts';
 import { tex } from './textures.ts';
 
 export type Quality = 'low' | 'high';
 export const TEAM = { me: 0x2aa7a0, foe: 0xff5a36 };
 
 export class Stage {
-  scene = new T.Scene(); sun: T.DirectionalLight; root = new T.Group(); private objs = new Map<number, { g: T.Group; o: Placed }>(); private ents = new Map<number, EntView>();
-  private zone!: { ring: T.Mesh; wall: T.Mesh; fill: T.Mesh }; private gate!: T.Mesh; private grid!: T.Mesh; time = 0; paint: Paintwork; private roof: T.Group; ghost: T.Group; private ghostMat: T.MeshBasicMaterial; private ghostKey = '';
+  scene = new T.Scene(); sun: T.DirectionalLight; root = new T.Group(); private objs = new Map<number, { g: T.Group; o: Placed; drop: number }>(); private ents = new Map<number, EntView>();
+  private zone!: { ring: T.Mesh; wall: T.Mesh; fill: T.Mesh }; private grid!: T.Mesh; time = 0; paint: Paintwork; private roof: T.Group; ghost: T.Group; private ghostMat: T.MeshBasicMaterial; private ghostKey = ''; private ghostLine = new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }); private fill = new T.AmbientLight(0xffffff, 0);
   constructor(public map: MapDef, public quality: Quality, public side: number, env: T.Texture | null = null) {
     const L = map.look, S = this.scene; S.add(this.root); this.paint = new Paintwork(map, quality === 'high'); S.environment = env; S.environmentIntensity = 0.25;
     S.fog = new T.Fog(L.haze, 900, 4200); S.background = new T.Color(L.haze);
-    S.add(new T.HemisphereLight(L.sky, L.floor, 1.25)); S.add(new T.AmbientLight(L.sun, 0.35));
+    S.add(new T.HemisphereLight(L.sky, L.floor, 1.25)); S.add(new T.AmbientLight(L.sun, 0.35), this.fill);
     const sun = (this.sun = new T.DirectionalLight(L.sun, 3.3)); sun.position.set(-330, 1150, 400); S.add(sun, sun.target);
     sun.castShadow = true; const q = quality === 'high' ? 3072 : 1024; sun.shadow.mapSize.set(q, q); const c = sun.shadow.camera; const r = Math.hypot(map.hx, map.hz) + 40; c.left = -r; c.right = r; c.top = r * 0.8; c.bottom = -r * 0.8; c.near = 100; c.far = 3000; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.6; sun.shadow.radius = 2.5;
     this.build(); const hall = buildHall(map, this.paint); this.roof = hall.roof; this.root.add(hall.walls, hall.roof); this.markers();
@@ -51,34 +52,39 @@ export class Stage {
     const z = this.map.zone, R = RULES.zoneRadius, ring = new T.Mesh(new T.RingGeometry(R - 5, R, 72), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(z.x, z.y + 0.7, z.z);
     const fill = new T.Mesh(new T.CircleGeometry(R - 5, 56), new T.MeshBasicMaterial({ color: 0xffd86b, transparent: true, opacity: 0.0, depthWrite: false })); fill.rotation.x = -Math.PI / 2; fill.position.set(z.x, z.y + 0.6, z.z);
     const wall = new T.Mesh(new T.CylinderGeometry(R, R, 70, 72, 1, true), glowMat(0xffd86b, 0.5)); wall.position.set(z.x, z.y + 35, z.z); wall.visible = false; this.scene.add(ring, wall, fill); this.zone = { ring, wall, fill };
-    this.gate = new T.Mesh(new T.PlaneGeometry(this.map.hz * 2, 300), new T.ShaderMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){u=uv*vec2(60.,18.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u; uniform float t; void main(){vec2 f=abs(fract(u+vec2(0.,t*.15))-.5); float l=smoothstep(.44,.5,max(f.x,f.y)); float w=.5+.5*sin(u.x*.7+t*1.4); gl_FragColor=vec4(1.,.95,.85,(.05+l*.4*w)*(1.-u.y/18.));}' })); this.gate.rotation.y = Math.PI / 2; this.gate.position.set(0, 150, 0); this.scene.add(this.gate);
-    // Buildable ground, shown while building
-    const c = document.createElement('canvas'), W = 1024, H = Math.round((W * this.map.hz) / this.map.hx); c.width = W; c.height = H; const g = c.getContext('2d')!, k = W / (this.map.hx * 2);
-    const sg = this.side ? 1 : -1; g.fillStyle = 'rgba(42,167,160,.30)'; g.fillRect(sg < 0 ? 0 : W / 2, 0, W / 2, H); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; for (let x = 0; x < W; x += 32 * k) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = 0; y < H; y += 32 * k) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-    for (const r of this.map.protect) { const x = (r.x0 + this.map.hx) * k, y = (r.z0 + this.map.hz) * k, w = (r.x1 - r.x0) * k, h = (r.z1 - r.z0) * k; g.clearRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.strokeStyle = 'rgba(232,80,58,.5)'; g.lineWidth = 5; for (let q = -H; q < W; q += 17) { g.beginPath(); g.moveTo(q, 0); g.lineTo(q + H, H); g.stroke(); } g.restore(); }
-    g.clearRect(sg < 0 ? W / 2 : 0, 0, W / 2, H); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+    // Buildable ground, shown while building: a light grid where pieces can go, red hatching where they never can
+    const c = document.createElement('canvas'), W = 2048, k = W / (this.map.hx * 2), H = Math.round(this.map.hz * 2 * k), g = c.getContext('2d')!, x0 = this.side ? W / 2 + 24 * k : 0, w = W / 2 - 24 * k; c.width = W; c.height = H;
+    g.save(); g.beginPath(); g.rect(x0, 0, w, H); g.clip(); g.fillStyle = 'rgba(70,205,195,.13)'; g.fillRect(x0, 0, w, H); g.strokeStyle = 'rgba(190,240,235,.26)'; g.lineWidth = 1.5; for (let x = (W / 2) % (64 * k); x < W; x += 64 * k) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = (H / 2) % (64 * k); y < H; y += 64 * k) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    const zones = new Path2D(); for (const r of this.map.protect) zones.rect((r.x0 + this.map.hx) * k, (r.z0 + this.map.hz) * k, (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+    g.save(); g.clip(zones); g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(120,20,10,.22)'; g.fillRect(0, 0, W, H); g.strokeStyle = 'rgba(240,84,58,.5)'; g.lineWidth = 6; for (let q = -H; q < W; q += 30) { g.beginPath(); g.moveTo(q, 0); g.lineTo(q + H, H); g.stroke(); } g.restore();
+    g.strokeStyle = 'rgba(90,225,214,.9)'; g.lineWidth = 6; g.strokeRect(x0 + 3, 3, w - 6, H - 6); g.restore(); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
     this.grid = new T.Mesh(new T.PlaneGeometry(this.map.hx * 2, this.map.hz * 2), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false })); this.grid.rotation.x = -Math.PI / 2; this.grid.position.y = 0.45; this.scene.add(this.grid);
   }
   // ---------- placed objects ----------
   setObject(o: Placed) {
-    this.dropObject(o.id); const g = new T.Group();
-    for (const b of brushesFor(o)) { if (b.mat === 'clip') continue; const m = new T.Mesh(brushGeo({ ...b, obj: 1 }, this.paint.scale(b, o.kind)), this.paint.of(b, o.kind)); m.castShadow = b.mat !== 'glass'; m.receiveShadow = true; g.add(m); }
-    const bs = brushesFor(o)[0]; const s = new T.Mesh(skirt(o.x, o.y + 0.4, o.z, o.kind === 'fence' ? 56 : bs.hx, bs.hz, bs.rot), this.softMat()); s.renderOrder = 1; g.add(s);
-    // A stripe in the owner's colour
-    const top = Math.max(...brushesFor(o).map((b) => b.maxY)), st = new T.Mesh(new T.BoxGeometry(bs.hx * 2 + 0.8, 2.4, bs.hz * 2 + 0.8), new T.MeshStandardMaterial({ color: o.owner === this.side ? TEAM.me : TEAM.foe, roughness: 0.6 })); st.position.set(o.x, top - 5, o.z); st.rotation.y = bs.rot; g.add(st);
-    this.scene.add(g); this.objs.set(o.id, { g, o }); if (o.phase) this.phase(o.id, true);
+    this.dropObject(o.id); const d = OBJECTS[o.kind], g = buildPiece(o.kind, o.owner === this.side ? TEAM.me : TEAM.foe, this.paint), s = new T.Mesh(skirt(0, 0.4, 0, d.w / 2, d.d / 2, 0), this.softMat()); s.renderOrder = 1; g.add(s);
+    g.position.set(o.x, o.y, o.z); g.rotation.y = (o.rot * Math.PI) / 12; this.scene.add(g); this.objs.set(o.id, { g, o, drop: 1 }); if (o.phase) this.phase(o.id, true);
   }
   dropObject(id: number) { const e = this.objs.get(id); if (!e) return; e.g.traverse((c) => (c as T.Mesh).geometry?.dispose()); this.scene.remove(e.g); this.objs.delete(id); }
   phase(id: number, on: boolean) { const e = this.objs.get(id); if (!e) return; if (!on) { this.setObject({ ...e.o, phase: 0 }); return; } const m = new T.MeshBasicMaterial({ color: 0xb79cff, transparent: true, opacity: 0.16, depthWrite: false }); e.g.traverse((c) => { if ((c as T.Mesh).isMesh) { (c as T.Mesh).material = m; c.castShadow = false; } }); }
-  showGhost(o: Placed | null, ok: boolean) {
-    this.ghost.visible = !!o; if (!o) return; const key = `${o.kind}`; if (key !== this.ghostKey) { this.ghostKey = key; this.ghost.clear(); for (const b of brushesFor({ ...o, x: 0, y: 0, z: 0, rot: 0, id: 1, phase: 0 })) { const m = new T.Mesh(brushGeo(b), this.ghostMat); m.add(new T.LineSegments(new T.EdgesGeometry(m.geometry), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }))); this.ghost.add(m); } }
-    this.ghost.position.set(o.x, o.y + 0.3, o.z); this.ghost.rotation.y = (o.rot * Math.PI) / 12; this.ghostMat.color.setHex(ok ? 0x2fd67c : 0xf23c32);
+  /** The see-through piece: green where it can go, red where it cannot, white over a piece that would be picked up. */
+  showGhost(o: Placed | null, look: 'ok' | 'bad' | 'pick') {
+    this.ghost.visible = !!o; if (!o) return;
+    if (o.kind !== this.ghostKey) {
+      this.ghostKey = o.kind; this.ghost.traverse((c) => (c as T.Mesh).geometry?.dispose()); this.ghost.clear(); const g = buildPiece(o.kind, 0xffffff, this.paint); g.traverse((c) => { if ((c as T.Mesh).isMesh) { (c as T.Mesh).material = this.ghostMat; c.castShadow = c.receiveShadow = false; } }); this.ghost.add(g);
+      for (const b of brushesFor({ ...o, x: 0, y: 0, z: 0, rot: 0, id: 1, phase: 0 })) { const l = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(b.hx * 2, b.hy * 2, b.hz * 2)), this.ghostLine); l.position.set(b.cx, b.cy, b.cz); l.renderOrder = 7; this.ghost.add(l); }
+      if (o.kind === 'drum') { const m = new T.Mesh(new T.RingGeometry(DRUM.radius - 5, DRUM.radius, 64), new T.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.8, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 1.5; this.ghost.add(m); }
+    }
+    this.ghost.position.set(o.x, o.y + 0.3, o.z); this.ghost.rotation.y = (o.rot * Math.PI) / 12; this.ghostMat.color.setHex(look === 'ok' ? 0x2fd67c : look === 'bad' ? 0xf23c32 : 0xffffff); this.ghostMat.opacity = look === 'pick' ? 0.35 : 0.6;
   }
+  /** 1: looking down on the whole arena. 0: through a player's eyes. */
+  above(k: number, roofOff: boolean) { this.openRoof(roofOff); const f = this.scene.fog as T.Fog; f.near = 900 + k * 20000; f.far = 4200 + k * 40000; this.fill.intensity = k * 1.1; }
   /** Takes the roof and lamps away, for a camera that looks down from above. */
   openRoof(on: boolean) { this.roof.visible = !on; }
   // ---------- per frame ----------
   update(dt: number, build: boolean, zoneOpen: boolean, zone: [number, number], ents: EntNet[], cam: T.Camera, reveal: boolean) {
-    this.time += dt; this.gate.visible = build; (this.gate.material as T.ShaderMaterial).uniforms.t.value = this.time; this.grid.visible = build;
+    this.time += dt; this.grid.visible = build;
+    for (const e of this.objs.values()) if (e.drop > 0) { e.drop = Math.max(0, e.drop - dt * 5); e.g.position.y = e.o.y + 90 * e.drop * e.drop; }
     const z = this.zone, me = zone[this.side], foe = zone[1 - this.side], col = me > foe && me > 0 ? TEAM.me : foe > 0 ? TEAM.foe : 0xffd86b, k = Math.max(me, foe) / RULES.zoneHold;
     z.wall.visible = zoneOpen; (z.wall.material as T.ShaderMaterial).uniforms.c.value.setHex(col); (z.wall.material as T.ShaderMaterial).uniforms.o.value = 0.45 + 0.15 * Math.sin(this.time * 4); (z.ring.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.95 : 0.3; (z.ring.material as T.MeshBasicMaterial).color.setHex(zoneOpen ? col : 0xffffff); (z.fill.material as T.MeshBasicMaterial).color.setHex(col); (z.fill.material as T.MeshBasicMaterial).opacity = zoneOpen ? 0.12 + 0.4 * k : 0; z.fill.scale.setScalar(zoneOpen ? Math.max(k, 0.02) : 1);
     const seen = new Set<number>();

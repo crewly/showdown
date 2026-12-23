@@ -4,18 +4,22 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OBJECTS, SLIT, STEPS, type ObjKind } from '../shared/objects.ts';
-import { tex } from './textures.ts';
+import type { Paintwork } from './hall.ts';
+import { paint } from './models.ts';
 
-export type Skin = 'concrete' | 'steel' | 'dark' | 'rust' | 'wood' | 'hazard' | 'fuel' | 'team';
-const TINT: Record<Exclude<Skin, 'team'>, ['concrete' | 'metal' | 'wood' | null, number, number, number]> = {
-  concrete: ['concrete', 0x9b968c, 0.95, 0], steel: ['metal', 0x6e7678, 0.55, 0.5], dark: [null, 0x24282a, 0.6, 0.5], rust: ['metal', 0x7b4a35, 0.85, 0.25], wood: ['wood', 0x94714a, 0.9, 0], hazard: [null, 0xd9a21b, 0.75, 0.05], fuel: ['metal', 0xa3301f, 0.55, 0.3],
-};
-const mats = new Map<string, T.MeshStandardMaterial>();
-/** The one place that decides what the pieces are made of. */
-export function pieceMat(s: Skin, team: number): T.MeshStandardMaterial {
-  const key = s === 'team' ? `team${team}` : s; let m = mats.get(key);
-  if (!m) { const [t, color, rough, metal] = s === 'team' ? ([null, team, 0.6, 0] as const) : TINT[s]; m = new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal }); if (t) { m.map = m.bumpMap = tex(t); m.bumpScale = 2; } mats.set(key, m); }
-  return m;
+type Skin = 'concrete' | 'steel' | 'dark' | 'rust' | 'wood' | 'hazard' | 'fuel' | 'team';
+/** What the pieces are made of: the same worn surfaces as the arena, in bare metal so they stand apart from its painted walls. */
+function skinOf(s: Skin, team: number, pw: Paintwork): T.Material {
+  switch (s) {
+    case 'concrete': return pw.worn('concrete', 0xf2ece0);
+    case 'steel': return pw.worn('steelBare');
+    case 'dark': return pw.worn('steelBare', 0x6b6b6b);
+    case 'rust': return pw.worn('steelBare', 0xd09a78);
+    case 'fuel': return pw.worn('steelBare', 0xff5038);
+    case 'wood': return pw.worn('planks');
+    case 'hazard': return paint(0xc8941c, 0.8);
+    default: return paint(team, 0.6, 0, 0.25);
+  }
 }
 
 /** Texture coordinates from the shape itself, so the pattern keeps its size and moves with the piece. */
@@ -37,7 +41,7 @@ class Kit {
   rod(s: Skin, r: number, l: number, x: number, y: number, z: number, axis: 'x' | 'y' | 'z' = 'y', seg = 10, r2 = r) { const g = new T.CylinderGeometry(r2, r, l, seg); if (axis === 'x') g.rotateZ(Math.PI / 2); if (axis === 'z') g.rotateX(Math.PI / 2); return this.add(s, g, x, y, z); }
   /** A side outline pushed along the length of the piece. */
   run(s: Skin, pts: [number, number][], len: number, x = 0) { const q = new T.Shape(); pts.forEach(([z, y], i) => (i ? q.lineTo(z, y) : q.moveTo(z, y))); const g = new T.ExtrudeGeometry(q, { depth: len, bevelEnabled: false }); g.translate(0, 0, -len / 2); g.rotateY(Math.PI / 2); return this.add(s, g, x); }
-  done(team: number): T.Group { const g = new T.Group(); for (const [s, l] of this.by) { const m = new T.Mesh(mergeGeometries(l), pieceMat(s, team)); m.castShadow = m.receiveShadow = true; g.add(m); } return g; }
+  done(team: number, pw: Paintwork): T.Group { const g = new T.Group(); for (const [s, l] of this.by) { const m = new T.Mesh(mergeGeometries(l), skinOf(s, team, pw)); m.castShadow = m.receiveShadow = true; g.add(m); } return g; }
 }
 
 function rivets(k: Kit, xs: number[], ys: number[], z: number) { for (const x of xs) for (const y of ys) for (const s of [-1, 1]) k.rod('dark', 1.5, 1.2, x, y, z * s, 'z', 6); }
@@ -45,7 +49,7 @@ function rivets(k: Kit, xs: number[], ys: number[], z: number) { for (const x of
 function stripes(k: Kit, x0: number, x1: number, y0: number, y1: number, z: number) { const h = y1 - y0, w = 9; for (let x = x0; x + w * 2 <= x1 + 0.1; x += w * 2) for (const s of [-1, 1]) { const q = new T.Shape(); q.moveTo(x, y0); q.lineTo(x + w, y0); q.lineTo(x + w + h * 0.6, y1); q.lineTo(x + h * 0.6, y1); const g = new T.ExtrudeGeometry(q, { depth: 0.5, bevelEnabled: false }); g.translate(0, 0, s > 0 ? z : -z - 0.5); k.add('hazard', g); } }
 
 /** Built around the middle of the piece's footprint, standing on y = 0. */
-export function buildPiece(kind: ObjKind, team: number): T.Group {
+export function buildPiece(kind: ObjKind, team: number, pw: Paintwork): T.Group {
   const o = OBJECTS[kind], k = new Kit(), w = o.w, h = o.h, d = o.d;
   switch (kind) {
     case 'barrier':
@@ -77,17 +81,18 @@ export function buildPiece(kind: ObjKind, team: number): T.Group {
     default:
       k.box('steel', w, h, d - 3, 0, 0, 0, 1); for (const s of [-1, 1]) k.box('dark', 7, h, d, s * (w / 2 - 3.5), 0, 0, 1); for (const y of [10, h - 18]) k.box('dark', w - 14, 6, d, 0, y); stripes(k, -36, 30, h / 2 - 7, h / 2 + 7, d / 2 - 1.4); k.box('team', w - 14, 3, d + 0.4, 0, h - 7);
   }
-  return k.done(team);
+  return k.done(team, pw);
 }
 
-const pics = new Map<string, string>();
-/** Draws every piece once, for the build panel. All pieces share one scale, so their sizes compare. */
-export function piecePictures(kinds: ObjKind[], team: number, w = 256, h = 200): Map<string, string> {
-  if (kinds.every((k) => pics.has(k))) return pics;
-  const r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; r.setSize(w, h, false);
-  const p = new T.PMREMGenerator(r), s = new T.Scene(), sun = new T.DirectionalLight(0xffe9cc, 3.4), rim = new T.DirectionalLight(0x9fc4dd, 1.4); s.environment = p.fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.7; sun.position.set(-5, 9, 7); rim.position.set(8, 3, -5); s.add(sun, rim);
-  const c = new T.OrthographicCamera(-74, 74, (74 * h) / w, (-74 * h) / w, 1, 900);
-  for (const k of kinds) { const g = buildPiece(k, team), o = OBJECTS[k]; s.add(g); c.zoom = k === 'drum' ? 1.7 : k === 'barrier' ? 1.15 : 1; c.position.set(150, 170 + o.h / 2, 330); c.lookAt(0, o.h / 2, 0); c.updateProjectionMatrix(); r.render(s, c); pics.set(k, r.domElement.toDataURL('image/png')); s.remove(g); g.traverse((m) => (m as T.Mesh).geometry?.dispose()); }
-  // The materials are shared with the arena's renderer, which keeps its own copies on the graphics card
-  p.dispose(); r.dispose(); r.forceContextLoss(); return pics;
+/** Draws each piece once, for the build panel, with the game's own renderer because the surfaces live on its graphics context. */
+export function piecePictures(r: T.WebGLRenderer, kinds: ObjKind[], team: number, pw: Paintwork, w = 288, h = 208): Map<ObjKind, string> {
+  const out = new Map<ObjKind, string>(), p = new T.PMREMGenerator(r), s = new T.Scene(), sun = new T.DirectionalLight(0xffe9cc, 5), rim = new T.DirectionalLight(0x9fc4dd, 2.4), to = new T.WebGLRenderTarget(w, h, { samples: 4, colorSpace: T.SRGBColorSpace });
+  s.environment = p.fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.9; sun.position.set(-5, 9, 7); rim.position.set(8, 3, -5); s.add(sun, rim, new T.AmbientLight(0xffffff, 0.8));
+  const c = new T.OrthographicCamera(-74, 74, (74 * h) / w, (-74 * h) / w, 1, 900), px = new Uint8Array(w * h * 4), cv = document.createElement('canvas'), g2 = cv.getContext('2d')!, was = r.getRenderTarget(), clear = r.getClearAlpha(), sh = r.shadowMap.enabled; cv.width = w; cv.height = h; r.setClearAlpha(0); r.shadowMap.enabled = false;
+  for (const k of kinds) {
+    const g = buildPiece(k, team, pw), o = OBJECTS[k]; s.add(g); c.zoom = k === 'drum' ? 1.7 : k === 'barrier' ? 1.12 : 0.98; c.position.set(170, 190 + o.h / 2, 330); c.lookAt(0, o.h / 2, 0); c.updateProjectionMatrix();
+    r.setRenderTarget(to); r.clear(); r.render(s, c); r.readRenderTargetPixels(to, 0, 0, w, h, px); const im = g2.createImageData(w, h);
+    for (let y = 0; y < h; y++) im.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); g2.putImageData(im, 0, 0); out.set(k, cv.toDataURL('image/png')); s.remove(g); g.traverse((m) => (m as T.Mesh).geometry?.dispose());
+  }
+  r.setRenderTarget(was); r.setClearAlpha(clear); r.shadowMap.enabled = sh; to.dispose(); p.dispose(); return out;
 }

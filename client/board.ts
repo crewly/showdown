@@ -11,15 +11,15 @@ const tr = newTrace();
 
 export class Board {
   cam = new T.PerspectiveCamera(FOV, 1, 10, 9000); zoom = 1; panF = 0; panR = 0;
-  private f: number; private key = ''; private mid = 0; private dist = 1500;
+  private f: number; private key = ''; private now: number[] | null = null; private mid = 0; private dist = 1500;
   /** side 0 owns the half with negative x. Your own half is always at the bottom of the screen, your rival's at the top. */
   constructor(private map: MapDef, side: number) { this.f = side ? -1 : 1; }
-  reset() { this.zoom = 1; this.panF = this.panR = 0; }
+  reset() { this.now = null; this.zoom = 1; this.panF = this.panR = 0; }
 
   /** whole: show both halves, for the look at the finished arena. */
-  aim(w: number, h: number, inset: Inset, whole: boolean) {
+  aim(w: number, h: number, inset: Inset, whole: boolean, dt: number) {
     const c = this.cam, key = [w, h, inset.l, inset.r, inset.t, inset.b, whole].join();
-    c.aspect = w / h; c.setViewOffset(w, h, (inset.r - inset.l) / 2, (inset.b - inset.t) / 2, w, h);
+    c.aspect = w / h;
     if (key !== this.key) {
       this.key = key; const near = -this.map.hx - 20, far = whole ? this.map.hx + 20 : this.map.hx * 0.24, iw = (w - inset.l - inset.r) / w, ih = (h - inset.t - inset.b) / h, v = new T.Vector3();
       this.mid = (near + far) / 2; this.dist = 1500; c.clearViewOffset();
@@ -28,9 +28,9 @@ export class Board {
         for (const a of [near, far]) for (const z of [-1, 1]) for (const y of [0, a === near ? 0 : 120]) { v.set(a * this.f, y, z * (this.map.hz + 10)).project(c); x1 = Math.max(x1, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
         this.mid += ((y0 + y1) / 2) * this.dist * Math.tan((FOV * Math.PI) / 360) * 0.9; this.dist *= Math.max(x1 / iw, (y1 - y0) / 2 / ih);
       }
-      c.setViewOffset(w, h, (inset.r - inset.l) / 2, (inset.b - inset.t) / 2, w, h);
     }
-    const z = whole ? 1 : this.zoom; this.put(this.mid + (whole ? 0 : this.panF), whole ? 0 : this.panR, this.dist / z);
+    const to = [this.mid + (whole ? 0 : this.panF), whole ? 0 : this.panR, this.dist / (whole ? 1 : this.zoom), (inset.r - inset.l) / 2, (inset.b - inset.t) / 2], k = this.now ? 1 - Math.exp(-dt * (whole ? 5 : 22)) : 1;
+    this.now = to.map((v, i) => (this.now ? this.now[i] + (v - this.now[i]) * k : v)); const [f, r, d, ox, oy] = this.now; c.setViewOffset(w, h, ox, oy, w, h); this.put(f, r, d);
   }
   private put(forward: number, right: number, d: number) {
     const c = this.cam, s = Math.sin(TILT), k = Math.cos(TILT), x = forward * this.f, z = right * this.f;
