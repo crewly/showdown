@@ -40,7 +40,7 @@ export interface Lesson {
 class Partner implements Brain {
   private seq = 0; yaw = 0; pitch = 0; heard = false;
   think(m: Match, me: Seat): Cmd {
-    const d = m as unknown as Drill, a = d.act?.(d) ?? {}, p = me.ps;
+    const d = m as unknown as Drill, a = d.habit?.(d) ?? {}, p = me.ps;
     if (a.at) { // turns at a human pace
       const y = yawTo(a.at.x - p.x, a.at.z - p.z), u = pitchTo(a.at.x - p.x, a.at.y - eyeOf(p), a.at.z - p.z);
       this.yaw = wrap(this.yaw + clamp(wrap(y - this.yaw), -0.12, 0.12)); this.pitch += clamp(u - this.pitch, -0.08, 0.08);
@@ -55,7 +55,7 @@ export class Drill extends Match {
   mark: Spot | null = null; // the gold marker
   face: number | null = null; // a view direction for the client to take over
   hold = RULES.roundTime; // the round clock stands still here
-  act: ((d: Drill) => Act) | null = null; soft = 0.3; // share of damage the rival deals in practice
+  habit: ((d: Drill) => Act) | null = null; soft = 0.3; // share of damage the rival deals in practice
   evs: Ev[] = []; mem: Record<string, number> = {}; won = -1; private foeSpot: Spot = { x: 0, z: 0 }; private here = false; private downT = 0; private rest = 0; private partner: Partner;
 
   constructor(public lesson: Lesson, o: { name: string; char: CharId; load: Loadout; send: (m: ServerMsg) => void; seed?: number }) {
@@ -129,7 +129,7 @@ export class Drill extends Match {
   /** Stands the player at a spot, for another try from the same place. */
   back2(a: Spot) { this.put(this.me, a); }
   rivalAt(a: Spot | null, act: ((d: Drill) => Act) | null = null) {
-    this.act = act; const f = this.foe1; this.here = !!a; f.revealed = 0; this.partner.heard = false; this.partner.pitch = 0;
+    this.habit = act; const f = this.foe1; this.here = !!a; f.revealed = 0; this.partner.heard = false; this.partner.pitch = 0;
     if (a) { this.foeSpot = a; this.back = 0; this.revive(f, a); } else f.ps.alive = false;
   }
   piece(owner: 0 | 1, kind: ObjKind, x: number, z: number, rot = 6) {

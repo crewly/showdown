@@ -1,9 +1,12 @@
 // The weapon in your hands. All motion is procedural: springs for kick, and a short routine per weapon for reloads.
 import * as T from 'three';
 import { clamp } from '../shared/math.ts';
+import { MOTION_TIME, motionOf, type ActId } from '../shared/motions.ts';
 import { fitted, type Fit } from '../shared/attachments.ts';
+import type { Worn } from '../shared/skins.ts';
 import type { WeaponId } from '../shared/weapons.ts';
 import { buildFitted } from './attachments.ts';
+import { Hand, Items, OWN } from './motion.ts';
 import { paint, type Gun } from './models.ts';
 import { tex } from './textures.ts';
 
@@ -11,41 +14,71 @@ const KICK: Record<WeaponId, [number, number, number]> = { revolver: [4.4, 0.34,
 const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const span = (t: number, a: number, b: number) => ease((t - a) / (b - a));
 
+/** A weapon with the hands on it, built once and kept, so that swapping back never stalls. */
+interface Held { gun: Gun; rig: T.Group; hands: T.Group[]; arms: T.Group[] }
+const ELBOW = new T.Vector3(-13, -15, -3), DOWN = new T.Vector3(-2.4, -4.2, 8.2).normalize(); // where the free arm comes from, and how it lies while on the weapon
+
 export class ViewModel {
-  scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig = new T.Group(); private gun!: Gun; private id: WeaponId | null = null; private fit = ''; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = [];
+  worn: Worn = {};
+  scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig!: T.Group; private gun!: Gun; private kept = new Map<string, Held>();
+  private old: T.Group | null = null; private oldT = 0; private oldFor = 0; private drawFor = 1; private spr = 0; private sl = 0; private brace = 0; private dive = 0; private vd = 0;
+  private free = new Hand(OWN); private items: Items; private acting: ActId | null = null; private actT = 0; private m4 = new T.Matrix4(); private q = new T.Quaternion(); private e = new T.Euler(); private v = new T.Vector3(); private id: WeaponId | null = null; private fit = ''; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = []; private arms: T.Group[] = [];
   private kz = 0; private kr = 0; private kt = 0; private vz = 0; private vr = 0; private sx = 0; private sy = 0; private bob = 0; private air = 0; private shotAt = 9; private time = 0; private slash = 1; private slashDir = 1; private skin: T.Material; private cuff: T.Material; private spinV = 0; private light: T.PointLight;
   constructor(color: number, sun: number, sky: number, env: T.Texture | null) {
     this.scene.environment = env; this.scene.environmentIntensity = 0.7;
-    this.scene.add(this.rig, new T.HemisphereLight(sky, 0xb49a80, 1.5)); const d = new T.DirectionalLight(sun, 2.8); d.position.set(-5, 9, 6); this.scene.add(d); this.light = new T.PointLight(0xffc070, 0, 60, 1.5); this.scene.add(this.light);
+    this.scene.add(new T.HemisphereLight(sky, 0xb49a80, 1.5)); const d = new T.DirectionalLight(sun, 2.8); d.position.set(-5, 9, 6); this.scene.add(d); this.light = new T.PointLight(0xffc070, 0, 60, 1.5); this.scene.add(this.light);
     this.skin = paint(0x2b3034, 0.7, 0.1); this.cuff = paint(color, 0.8);
+    this.items = new Items(paint(color, 0.4, 0, 1.2), false); this.items.root.scale.setScalar(0.5); this.items.root.position.set(1.3, 0.6, -0.5);
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: tex('flash'), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); this.flash.visible = false;
   }
   private set(id: WeaponId, fit: Fit) {
-    this.id = id; this.fit = fit.join(); this.rig.clear(); this.gun = buildFitted(id, fit); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.gun.muzzle.add(this.flash); this.hands = [];
+    this.id = id; this.fit = fit.join(); const key = `${id}|${this.fit}|${this.worn[id]}`; let k = this.kept.get(key); if (!k) this.kept.set(key, (k = this.make(id, fit)));
+    if (this.rig) this.rig.visible = false; this.rig = k.rig; this.gun = k.gun; this.hands = k.hands; this.arms = k.arms; this.rig.visible = true; this.gun.muzzle.add(this.flash); this.hands[1].add(this.items.root); this.slash = 1; this.shotAt = 9;
+  }
+  private make(id: WeaponId, fit: Fit): Held {
+    const gun = buildFitted(id, fit, this.worn[id], 'first'), rig = new T.Group(), hands: T.Group[] = [], arms: T.Group[] = []; gun.root.traverse((o) => { o.castShadow = false; }); rig.add(gun.root); this.scene.add(rig);
     const mk = (at: [number, number, number], s: number) => {
       const g = new T.Group(); g.position.set(...at); const palm = new T.Mesh(new T.SphereGeometry(1.5, 12, 10), this.skin); palm.scale.set(0.95, 1.15, 1.25); g.add(palm);
       for (let i = 0; i < 4; i++) { const f = new T.Mesh(new T.CapsuleGeometry(0.44, 1.5, 3, 8), this.skin); f.position.set(-s * 0.95, 0.95 - i * 0.72, -0.75); f.rotation.set(0, 0.3 * s, Math.PI / 2); g.add(f); }
-      const a = new T.Mesh(new T.CapsuleGeometry(1.6, 13, 4, 12), this.cuff); a.position.set(s * 2.4, -4.2, 8.2); a.rotation.set(1.1, s * 0.12, s * -0.2, 'YXZ'); g.add(a); const b = new T.Mesh(new T.CylinderGeometry(1.85, 1.7, 1.6, 12), this.skin); b.position.set(s * 0.8, -1.4, 2.9); b.rotation.set(1.1, s * 0.12, s * -0.2, 'YXZ'); g.add(b); this.rig.add(g); this.hands.push(g); return g;
+      const arm = new T.Group(); g.add(arm); arms.push(arm); const a = new T.Mesh(new T.CapsuleGeometry(1.6, 13, 4, 12), this.cuff); a.position.set(s * 2.4, -4.2, 8.2); a.rotation.set(1.1, s * 0.12, s * -0.2, 'YXZ'); arm.add(a); const b = new T.Mesh(new T.CylinderGeometry(1.85, 1.7, 1.6, 12), this.skin); b.position.set(s * 0.8, -1.4, 2.9); b.rotation.set(1.1, s * 0.12, s * -0.2, 'YXZ'); arm.add(b); if (s < 0) { a.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), DOWN); b.quaternion.copy(a.quaternion); } rig.add(g); hands.push(g);
     };
-    mk(this.gun.hand, 1); if (this.gun.off) mk(this.gun.off, -1);
+    mk(gun.hand, 1); mk(gun.off ?? [-9, -7, 3], -1); return { gun, rig, hands, arms };
   }
+  /** Starts the free hand's motion for something that was just used. */
+  act(id: ActId) { this.acting = id; this.actT = 0; }
+  /** The referee refused it: the hand goes straight back. */
+  refuse() { if (this.actT < 0.35) this.acting = null; }
+  /** Touching down at this speed pushes the weapon down a little. */
+  land(v: number) { this.vd += Math.min(34, v * 0.07); }
+  get ready() { return !!this.gun; }
+  handWorld(cam: T.Camera, o: T.Vector3) { return this.hands[1].getWorldPosition(o).applyMatrix4(cam.matrixWorld); }
   fire(quiet = false) {
     if (!this.id) return; const k = KICK[this.id]; this.vz += k[0] * 26; this.vr += k[1] * 26; this.kt += (Math.random() - 0.5) * k[2] * 2; this.shotAt = 0;
     if (this.id === 'blade') { this.slash = 0; this.slashDir *= -1; return; } this.spinV = 14; if (quiet) return; this.flash.visible = true; this.ft = 0.04; (this.flash.material as T.SpriteMaterial).rotation = Math.random() * 6; this.flash.scale.setScalar({ revolver: 10, shotgun: 12, longrifle: 11, carbine: 7, smg: 6 }[this.id as string] ?? 5); this.light.intensity = 900;
   }
   look(dx: number, dy: number) { this.sx = clamp(this.sx + dx * 9, -1.6, 1.6); this.sy = clamp(this.sy + dy * 9, -1.4, 1.4); }
   muzzleWorld(cam: T.Camera, o: T.Vector3) { if (!this.gun) return o.setFromMatrixPosition(cam.matrixWorld); this.gun.muzzle.getWorldPosition(o); o.x *= 1; o.applyMatrix4(cam.matrixWorld); return o; }
-  update(dt: number, s: { weapon: WeaponId; fit: Fit; aim: number; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number }, aspect: number) {
-    if (s.weapon !== this.id || s.fit.join() !== this.fit) this.set(s.weapon, s.fit);
+  update(dt: number, s: { weapon: WeaponId; fit: Fit; aim: number; speed: number; ground: boolean; sprint: boolean; draw: number; reload: number; duck: number; slide: boolean; armed: boolean; side: number; hold?: ActId | null }, aspect: number) {
+    if (s.weapon !== this.id || s.fit.join() !== this.fit) {
+      const swap = this.rig && s.draw > 0 && s.weapon !== this.id ? this.rig : null; if (this.old) this.old.visible = false; this.set(s.weapon, s.fit); this.drawFor = Math.max(s.draw, 0.01);
+      this.old = swap; if (swap) { swap.visible = true; swap.userData.y = swap.position.y; swap.userData.x = swap.rotation.x; this.oldT = 0; this.oldFor = Math.min(0.11, s.draw * 0.35); } else this.oldFor = 0;
+    }
+    // A swap lowers the old weapon in the first part of the draw time, then raises the new one in the rest of it
+    if (this.old) { this.oldT += dt; const k = Math.min(1, this.oldT / this.oldFor); this.old.position.y = this.old.userData.y - k * k * 9; this.old.rotation.x = this.old.userData.x - k * k * 0.8; if (k >= 1 || s.draw <= 0) { this.old.visible = false; this.old = null; } }
+    this.rig.visible = !this.old;
     this.time += dt; this.shotAt += dt; const g = this.gun, w = fitted(s.weapon, s.fit), p = g.parts; this.cam.aspect = aspect; this.cam.updateProjectionMatrix();
     if ((this.ft -= dt) <= 0) { this.flash.visible = false; this.light.intensity = 0; }
     // Kick springs
     for (let i = 0; i < 2; i++) { const h = dt / 2; this.vz += (-this.kz * 320 - this.vz * 26) * h; this.kz += this.vz * h; this.vr += (-this.kr * 260 - this.vr * 22) * h; this.kr += this.vr * h; } this.kt *= Math.exp(-dt * 12);
+    for (let i = 0; i < 2; i++) { const h = dt / 2; this.vd += (-this.dive * 210 - this.vd * 20) * h; this.dive += this.vd * h; }
     this.sx *= Math.exp(-dt * 9); this.sy *= Math.exp(-dt * 9); this.bob += dt * s.speed * 0.036; const b = s.ground && !s.slide ? Math.min(1, s.speed / 250) : 0; this.air += ((s.ground ? 0 : 1) - this.air) * Math.min(1, dt * 9);
-    const spr = (this.rig.userData.spr = (this.rig.userData.spr ?? 0) + ((s.sprint && s.speed > 200 ? 1 : 0) - (this.rig.userData.spr ?? 0)) * Math.min(1, dt * 11)) as number, sl = (this.rig.userData.sl = (this.rig.userData.sl ?? 0) + ((s.slide ? 1 : 0) - (this.rig.userData.sl ?? 0)) * Math.min(1, dt * 10)) as number;
-    const dn = s.armed ? ease(s.draw / Math.max(0.01, w.draw)) : 0.85, narrow = clamp(aspect / 1.6, 0.6, 1);
+    const spr = (this.spr += ((s.sprint && s.speed > 200 ? 1 : 0) - this.spr) * Math.min(1, dt * 11)), sl = (this.sl += ((s.slide ? 1 : 0) - this.sl) * Math.min(1, dt * 10));
+    this.actT += dt; if (this.acting && this.actT > MOTION_TIME[motionOf(this.acting)]) this.acting = null; this.free.update(dt, this.acting, this.actT, s.hold ?? null); const busy = this.free.w; this.items.show(this.free.item);
+    this.brace += ((s.slide && this.shotAt > 0.35 && s.reload <= 0 ? 1 : 0) - this.brace) * Math.min(1, dt * 12);
+    const dn = s.armed ? ease(s.draw / Math.max(0.01, Math.max(s.draw, this.drawFor) - this.oldFor)) : 0.85, narrow = clamp(aspect / 1.6, 0.6, 1);
     let x = g.pose[0] * narrow + Math.cos(this.bob) * 0.32 * b - this.sx * 0.5, y = g.pose[1] - Math.abs(Math.sin(this.bob)) * 0.34 * b + this.sy * 0.45 + Math.sin(this.time * 1.6) * 0.05 - this.air * 0.5, z = g.pose[2] + this.kz * 0.55;
-    let rx = this.kr + this.sy * 0.045 - dn * 0.9 + this.air * 0.05, ry = 0.035 - this.sx * 0.05 + spr * 0.6, rz = this.kt - this.sx * 0.06 - sl * 0.35; y -= dn * 7 + spr * 1.5; rx -= spr * 0.16;
+    let rx = this.kr + this.sy * 0.045 - dn * 0.9 + this.air * 0.05, ry = 0.035 - this.sx * 0.05 + spr * 0.6, rz = this.kt - this.sx * 0.06 - sl * 0.35; y -= dn * 7 + spr * 1.5 + this.dive; rx -= spr * 0.16 + this.dive * 0.03;
+    { const g2 = busy * Math.min(1, this.shotAt / 0.3); x += g2 * 0.5; y -= g2 * 0.7; rz -= g2 * 0.1; if (this.acting === 'dash') { z += g2 * 1.8; rz -= g2 * 0.2; } } // one hand carries the weapon for a moment, unless it is firing
     // Reload routines, t runs 0 to 1
     const t = s.reload > 0 ? 1 - s.reload / w.reload : -1, off = this.hands[1]; let ox = 0, oy = 0, oz = 0;
     if (p.mag) p.mag.position.set(0, 0, 0); if (p.cylinder) p.cylinder.rotation.z = 0;
@@ -64,10 +97,19 @@ export class ViewModel {
       if (p.hammer) p.hammer.rotation.x = c < 0.05 ? -0.1 : 0.75 * span(c, 0.22, 0.34);
     }
     if (p.spin) { this.spinV *= Math.exp(-dt * 9); p.spin.rotation.z += this.spinV * dt; }
-    if (off && g.off) off.position.set(g.off[0] + ox, g.off[1] + oy, g.off[2] + oz);
+    if (g.off) off.position.set(g.off[0] + ox, g.off[1] + oy, g.off[2] + oz);
     if (s.weapon === 'blade') { this.slash = Math.min(1, this.slash + dt / 0.3); const k = Math.sin(this.slash * Math.PI), d = this.slashDir; ry += k * 1.2 * d; rz += k * 0.9 * d; x -= k * 6 * (d > 0 ? 1 : 0.4); z -= k * 6; y += k * 2.2; rx += 0.5 - k * 0.7; }
     // Aiming brings the fitted sight onto the center line. The kick stays, but small, so the sight never hides the target
     if (s.aim > 0 && g.aim) { const k = ease(s.aim), m = (a: number, b: number) => a + (b - a) * k; x = m(x, -g.aim[0]); y = m(y, -g.aim[1]); z = m(z, -11 - g.aim[2] + this.kz * 0.3); rx = m(rx, this.kr * 0.08); ry = m(ry, 0); rz = m(rz, 0); }
     this.rig.position.set(x * s.side, y, z); this.rig.rotation.set(rx, ry, rz);
+    // The free hand leaves the weapon for its motions. They are set in front of the camera, so they look the same with every weapon
+    const steady = this.brace * (1 - busy), take = Math.max(busy, steady); off.visible = !!g.off || take > 0.02; off.quaternion.identity(); this.arms[1].quaternion.identity(); this.arms[1].position.set(0, 0, 0); if (!g.off) off.position.set(-9, -7, 3);
+    if (take > 0) {
+      const f = this.free.p, k = busy / (busy + steady); this.rig.updateMatrix(); this.m4.copy(this.rig.matrix).invert();
+      this.v.set((-8 + (f[0] + 8) * k) * narrow, -4.6 + (f[1] + 4.6) * k - s.aim * 1.5, -11.5 + (f[2] + 11.5) * k).applyMatrix4(this.m4); off.position.lerp(this.v, take);
+      this.q.setFromEuler(this.e.set(0.3 + (f[3] - 0.3) * k, 0.2 + (f[4] - 0.2) * k, 0.9 + (f[5] - 0.9) * k)).premultiply(this.rig.quaternion.clone().invert()); off.quaternion.slerp(this.q, take);
+      // The forearm always comes from below on the left, however the hand is turned, so it never swings across the view
+      this.v.copy(ELBOW).applyMatrix4(this.m4).sub(off.position).normalize().applyQuaternion(this.q.copy(off.quaternion).invert()); this.arms[1].position.copy(this.v).multiplyScalar(-1.2 * take); this.arms[1].quaternion.slerp(this.q.setFromUnitVectors(DOWN, this.v), take);
+    }
   }
 }

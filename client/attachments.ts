@@ -2,9 +2,11 @@
 // Order when dressing a gun: buildGun, then any skin on its body, then fitGun.
 import * as T from 'three';
 import { BARRELS, effects, FITS, OPTICS, STOCK, type BarrelId, type Fit, type OpticId } from '../shared/attachments.ts';
+import type { SkinId } from '../shared/skins.ts';
 import { WEAPONS, type WeaponId } from '../shared/weapons.ts';
 import { h } from './hud.ts';
 import { box, buildGun, DARK, group, LIGHT, paint, STEEL, tube, type Gun } from './models.ts';
+import { applySkin, carrySkin, skinAccent, type SkinView } from './skins.ts';
 
 let glass: T.MeshStandardMaterial | null = null;
 const lens = () => (glass ??= new T.MeshStandardMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false }));
@@ -64,7 +66,11 @@ export function fitGun(gun: Gun, id: WeaponId, fit: Fit = STOCK, accent?: T.Mate
   for (const p of [gun.parts.optic, gun.parts.fitBarrel]) if (p) p.userData.noSkin = true;
   return gun;
 }
-export const buildFitted = (id: WeaponId, fit: Fit = STOCK) => fitGun(buildGun(id), id, fit);
+/** A gun ready to show. The skin goes on before the parts, so a new barrel takes over the finish of the old one. */
+export function buildFitted(id: WeaponId, fit: Fit = STOCK, skin?: SkinId | null, view: SkinView = 'show'): Gun {
+  const gun = buildGun(id); applySkin(gun.root, skin, view); fitGun(gun, id, fit, skinAccent(skin));
+  if (gun.parts.fitBarrel) carrySkin(gun.root, gun.parts.fitBarrel); return gun;
+}
 
 /** Choices for one weapon. It redraws itself, so the page around it keeps its scroll position. */
 export function mountFitPicker(host: HTMLElement, id: WeaponId, get: () => Fit, set: (f: Fit) => void, picture: (id: WeaponId, fit: Fit) => string) {

@@ -22,6 +22,11 @@ import { buildBody, type Body } from './models.ts';
 import { ACTION_NAMES, isTouch, keyName, loadSettings, saveSettings, type Action } from './settings.ts';
 import { School } from './school.ts';
 import { Stage, type Quality } from './stage.ts';
+import { crates, type Collection } from '../shared/skins.ts';
+import { BrowserInventory, type Inventory } from './inventory.ts';
+import { openLocker, rewardCard } from './locker.ts';
+import { tickSkins } from './skins.ts';
+import { startSurfaces } from './surfaces.ts';
 
 // Empty: this page has no server. "same": the server that sent the page. Otherwise the server's address.
 const SERVER = document.querySelector<HTMLMetaElement>('meta[name="showdown-server"]')?.content ?? '', ONLINE = !!SERVER, WS = SERVER === 'same' ? location.origin : SERVER;
@@ -35,7 +40,7 @@ useFits();
 const quality = (): Quality => (s.quality === 'auto' ? (touch || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high') : s.quality);
 let r: T.WebGLRenderer;
 try { r = new T.WebGLRenderer({ canvas, antialias: quality() === 'high' || devicePixelRatio < 2, powerPreference: 'high-performance' }); } catch { h('div', 'sheet', '', ui).append(h('div', 'card small', 'This browser has WebGL switched off, so the game cannot draw. Turn on hardware acceleration and reload.')); throw new Error('no webgl'); }
-r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
+r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; startSurfaces(r);
 const pm = new T.PMREMGenerator(r), env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
 let W = 0, H = 0; const resize = () => { W = innerWidth; H = innerHeight; r.setPixelRatio(Math.min(devicePixelRatio, quality() === 'high' ? 2 : 1.35)); r.setSize(W, H, false); }; addEventListener('resize', resize); resize();
 
@@ -43,7 +48,13 @@ let game: Game | null = null, sheet: HTMLElement | null = null, tab: 'bot' | 'fr
 let back: { stage: Stage; body: Body; char: string; map: string } | null = null, cam = new T.PerspectiveCamera(38, 1, 1, 9000), t0 = 0;
 
 // ---------- backdrop: the chosen character standing in the chosen arena ----------
-function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary, fitOf(s.load.primary)); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
+function backdrop() { if (back?.map === s.map && back.char === s.char) return; if (back?.map !== s.map) back = { stage: new Stage(MAPS[s.map](), quality(), 0, env), body: null as unknown as Body, char: '', map: s.map }; back!.body?.dispose(); back!.body = buildBody(s.char, null, s.load.primary, fitOf(s.load.primary), s.load.skins); back!.char = s.char; back!.stage.scene.add(back!.body.root); }
+
+// ---------- skins and crates ----------
+const inv: Inventory = new BrowserInventory(); let boxes = 0, locker = false;
+/** Skins travel with the loadout, so the referee passes them on to the rival. */
+function wearing(c: Collection) { s.load = { ...s.load, skins: c.worn }; boxes = crates(c); }
+function collection(openNow = false) { if (locker) return; locker = true; void openLocker({ ui, inv, snd, shooter: s.load.side, onChange: wearing, onClose: () => { locker = false; last = performance.now(); if (back) back.char = ''; draw(); } }, openNow); }
 
 // ---------- menu ----------
 const menu = h('div', 'menu', '', ui);
@@ -55,7 +66,7 @@ function draw() {
   if (tab === 'bot') { L.append(pick('Rival', SKILLS.map((k, i) => [i, k.name] as [number, string]), s.skill, (v) => { s.skill = v; })); h('div', 'note', SKILLS[s.skill].text, L); L.append(maps, rounds); const g = h('button', 'go', 'Play', L); g.id = 'play'; g.onclick = () => begin(new LocalLink({ map: s.map, rounds: s.rounds, skill: s.skill, name: s.name, char: s.char, load: s.load })); }
   else if (!ONLINE) { h('p', '', 'Matches against a friend need the game server, which this page does not have. Play a bot here, or open the game from the server’s own address.', L); }
   else { const n = h('div', 'field', '', L); h('span', '', 'Your name', n); const nm = h('input', 'txt', '', n) as HTMLInputElement; nm.maxLength = 16; nm.value = s.name; nm.onchange = () => { s.name = nm.value.trim() || 'Player'; saveSettings(s); }; L.append(maps, rounds); const host = h('button', 'go', 'Create match', L); host.id = 'host'; host.onclick = () => begin(new SocketLink(WS, { touch, code: '', map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); const j = h('div', 'row', '', L), code = h('input', 'txt', '', j) as HTMLInputElement; code.placeholder = 'Match code'; code.maxLength = 5; code.id = 'code'; code.value = new URLSearchParams(location.search).get('join') ?? ''; const go = h('button', 'go alt', 'Join', j); go.id = 'join'; go.onclick = () => { if (code.value.trim()) begin(new SocketLink(WS, { touch, code: code.value.trim().toUpperCase(), map: s.map, rounds: s.rounds, name: nm.value.trim() || 'Player', char: s.char, load: s.load })); else code.focus(); }; }
-  const k = h('div', 'links', '', L); for (const [t, f] of [['Loadout', loadout], ['Crosshair', crosshair], ['Settings', settings], ['Training', () => school.open()]] as const) h('button', '', t, k).onclick = () => { snd.start(); snd.play('ui'); f(); };
+  const k = h('div', 'links', '', L); for (const [t, f] of [[`Collection${boxes ? ` (${boxes})` : ''}`, collection], ['Loadout', loadout], ['Crosshair', crosshair], ['Settings', settings], ['Training', () => school.open()]] as const) h('button', '', t, k).onclick = () => { snd.start(); snd.play('ui'); f(); };
   const R = h('div', 'roster', '', menu), c = CHARACTERS[s.char], b = h('div', 'bio fade', '', R), hd = h('h2', '', c.name, b); h('small', '', c.role, hd); const p1 = h('p', '', '', b); h('b', '', c.passive.name, p1); p1.append(`  ${c.passive.text}`); const p2 = h('p', '', '', b); h('b', '', c.ability.name, p2); p2.append(`  ${c.ability.text}`); const p3 = h('p', '', '', b); h('b', '', c.ultimate.name, p3); p3.append(`  ${c.ultimate.text}`);
   const row = h('div', 'chars', '', R); for (const id of CHAR_IDS) { const e = h('button', id === s.char ? 'on' : '', CHARACTERS[id].name, row); e.style.background = `#${CHARACTERS[id].color.toString(16).padStart(6, '0')}`; e.onclick = () => { snd.start(); snd.play('ui'); s.char = id; saveSettings(s); draw(); }; }
 }
@@ -67,8 +78,9 @@ function resume() { close(); if (game) { game.paused = false; input.active = tru
 function head(c: HTMLElement, t: string, done: () => void, label = 'Done') { const d = h('div', 'head', '', c); h('h2', '', t, d); const b = h('button', 'go alt', label, d); b.style.cssText = 'padding:9px 18px;font-size:24px'; b.onclick = done; b.id = 'done'; }
 function loadout() {
   const top = sheet?.dataset.is === 'loadout' ? sheet.firstElementChild!.scrollTop : 0, c = open(), live = game; head(c, 'Loadout', () => { if (live) { live.link.send({ t: 'load', l: s.load }); resume(); } else { close(); back!.char = ''; draw(); } });
-  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = gunPicture(id, fitOf(id)); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); useFits(); snd.play('draw'); saveSettings(s); loadout(); }; }
-    mountFitPicker(f, cur, () => fitOf(cur), (n) => { s.fits = { ...s.fits, [cur]: n }; useFits(); saveSettings(s); snd.start(); snd.play('ui'); (g.querySelector('.on img') as HTMLImageElement).src = gunPicture(cur, n); }, gunPicture); };
+  const picture = (id: WeaponId, fit: Fit) => gunPicture(id, fit, s.load.skins?.[id]);
+  const wep = (title: string, ids: WeaponId[], cur: WeaponId, on: (w: WeaponId) => void) => { const f = h('div', '', '', c); h('h3', '', title, f); const g = h('div', 'opts', '', f); for (const id of ids) { const w = WEAPONS[id], e = h('button', `opt${id === cur ? ' on' : ''}`, '', g); (h('img', '', '', e) as HTMLImageElement).src = picture(id, fitOf(id)); h('b', '', w.name, e); h('span', '', `${w.kind}. ${w.blurb}`, e); const B = h('div', 'bars', '', e); for (const [n, v] of [['Damage', Math.min(1, (w.damage * w.pellets) / 108)], ['Rate', Math.min(1, 0.075 / w.interval + 0.05)], ['On the move', Math.max(0.05, 1 - w.moveSpread / 5)]] as const) { h('span', '', n, B); h('i', '', '', B).style.setProperty('--v', `${v * 100}%`); } e.onclick = () => { on(id); useFits(); snd.play('draw'); saveSettings(s); loadout(); }; }
+    mountFitPicker(f, cur, () => fitOf(cur), (n) => { s.fits = { ...s.fits, [cur]: n }; useFits(); saveSettings(s); snd.start(); snd.play('ui'); (g.querySelector('.on img') as HTMLImageElement).src = picture(cur, n); }, picture); };
   wep('Primary', PRIMARIES, s.load.primary, (w) => { s.load = { ...s.load, primary: w }; }); wep('Sidearm', SIDEARMS, s.load.side, (w) => { s.load = { ...s.load, side: w }; });
   const f = h('div', '', '', c); h('h3', '', 'Gadgets, choose two', f); const g = h('div', 'opts', '', f); for (const id of GADGET_IDS) { const d = GADGETS[id], i = s.load.gad.indexOf(id), e = h('button', `opt${i >= 0 ? ' on' : ''}`, '', g); h('b', '', `${d.name}${i >= 0 ? ` (${i + 1})` : ''}`, e); h('span', '', `${d.text} ${d.charges > 1 ? `${d.charges} charges.` : 'One charge.'}`, e); h('span', '', `Counter: ${d.counter}`, e).style.color = '#a83322'; e.onclick = () => { if (i < 0) s.load = { ...s.load, gad: [s.load.gad[1], id] }; saveSettings(s); snd.play('ui'); loadout(); }; }
   sheet!.dataset.is = 'loadout'; c.scrollTop = top;
@@ -77,7 +89,7 @@ function settings() {
   const c = open(); head(c, 'Settings', () => (game ? pause() : (close(), draw()))); const g = h('div', 'setgrid', '', c);
   const range = (n: string, k: 'sens' | 'scopeSens' | 'fov' | 'vol' | 'touchSens' | 'assist', a: number, b: number, st: number, f = (v: number) => v.toFixed(2)) => { const l = h('label', '', n, g), i = h('input', '', '', l) as HTMLInputElement, o = h('span', '', f(s[k]), l); i.type = 'range'; i.min = String(a); i.max = String(b); i.step = String(st); i.value = String(s[k]); i.oninput = () => { s[k] = +i.value; o.textContent = f(s[k]); if (k === 'vol') snd.setVolume(s.vol); saveSettings(s); }; };
   range('Mouse sensitivity', 'sens', 0.1, 4, 0.05); range('Scoped sensitivity', 'scopeSens', 0.2, 2, 0.05); range('Field of view', 'fov', 80, 120, 1, (v) => String(v)); range('Volume', 'vol', 0, 1, 0.05); range('Touch sensitivity', 'touchSens', 0.3, 3, 0.05); range('Touch aim assist', 'assist', 0, 1, 0.1, (v) => (v ? v.toFixed(1) : 'Off'));
-  const chk = (n: string, k: 'autofire' | 'fps') => { const l = h('label', '', n, g), i = h('input', '', '', l) as HTMLInputElement; i.type = 'checkbox'; i.checked = s[k]; i.onchange = () => { s[k] = i.checked; saveSettings(s); }; }; chk('Touch: fire when on target', 'autofire'); chk('Show frame rate', 'fps');
+  const chk = (n: string, k: 'autofire' | 'fps' | 'rivalSkins') => { const l = h('label', '', n, g), i = h('input', '', '', l) as HTMLInputElement; i.type = 'checkbox'; i.checked = s[k]; i.onchange = () => { s[k] = i.checked; saveSettings(s); }; }; chk('Touch: fire when on target', 'autofire'); chk('Show frame rate', 'fps'); chk('Show rival’s skins', 'rivalSkins');
   c.append(pick('Graphics', [['auto', 'Automatic'], ['low', 'Fast'], ['high', 'Detailed']], s.quality, (v) => { s.quality = v; resize(); settings(); })); { const b = h('button', 'go alt', 'Edit crosshair', c); b.onclick = crosshair; }
   if (!touch) { const f = h('div', '', '', c); h('h3', '', 'Keys', f); const b = h('div', 'binds', '', f); for (const a in ACTION_NAMES) { const d = h('div', '', ACTION_NAMES[a as Action], b), k = h('button', 'key', keyName(s.binds[a as Action]), d); k.onclick = () => { k.textContent = '...'; addEventListener('keydown', (e) => { e.preventDefault(); e.stopPropagation(); if (e.code !== 'Escape') s.binds[a as Action] = e.code; saveSettings(s); settings(); }, { once: true, capture: true }); }; } }
 }
@@ -110,8 +122,9 @@ function tune() {
 }
 let shown = false;
 function results(g: Game) {
-  if (shown) return; shown = true; setTimeout(() => {
+  if (shown) return; shown = true; const me = g.seats[g.you], foe = g.seats[1 - g.you], earned = inv.reward({ rounds: g.round, roundsWon: Math.min(me.score, g.round), won: me.score > (foe?.score ?? 0), hits: g.landed, bot: g.link.local ? s.skill : null }).then(async (r) => { wearing(await inv.load()); return r; }); g.landed = 0; setTimeout(() => {
     if (game !== g) return; const c = open(true), a = g.seats[g.you], b = g.seats[1 - g.you], won = a.score > b.score; const t = h('h2', '', won ? 'You win the match' : 'Match lost', c); t.style.color = won ? 'var(--teal)' : 'var(--coral)'; h('p', '', `${a.name} ${a.score}, ${b?.name ?? 'Rival'} ${b?.score ?? 0}`, c).style.fontSize = '22px'; if (g.link.local) { const m = (g.link as LocalLink).match, st = m.seats.map((q) => q.stats), T2 = h('table', 'res', '', c); const row = (...x: string[]) => { const tr = h('tr', '', '', T2); x.forEach((v, i) => h(i && T2.childElementCount > 1 ? 'td' : i ? 'th' : 'td', '', v, tr)); }; row('', 'You', 'Rival'); row('Damage', ...st.map((q) => String(q.damage))); row('Accuracy', ...st.map((q) => `${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}%`)); row('Headshots', ...st.map((q) => String(q.heads))); }
+    const spot = h('div', '', ''); c.insertBefore(spot, c.children[2] ?? null); void earned.then((r) => { if (spot.isConnected) rewardCard(spot, r, boxes, snd, () => { leave(); collection(true); }); });
     const again = h('button', 'go', 'Rematch', c); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; school.results(c); h('button', 'go alt', 'Main menu', c).onclick = leave;
   }, 900);
 }
@@ -137,11 +150,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && gam
 // ---------- loop ----------
 let last = performance.now(), hold = false;
 function render(now: number) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now; if (game?.stage) { game.frame(dt, W, H); if (game) school.frame(game, dt); return; } if (!back || game) return; t0 += dt;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; if (locker) return; tickSkins(dt); if (game?.stage) { game.frame(dt, W, H); if (game) school.frame(game, dt); return; } if (!back || game) return; t0 += dt;
   const a = -0.5 + Math.sin(t0 * 0.12) * 0.22, z = back.stage.map.zone, off = 128; cam.aspect = W / H; cam.setViewOffset(W, H, -W * 0.075, 0, W, H); cam.position.set(z.x + Math.sin(a) * off, 58, z.z + Math.cos(a) * off + 30); cam.lookAt(z.x, 40, z.z + 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   back.body.update(dt, { x: z.x, y: 0, z: z.z, yaw: Math.PI - 0.35, pitch: -0.12 + Math.sin(t0) * 0.02, vx: 0, vz: 0, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0 }); back.stage.update(dt, false, false, [0, 0], [], cam, false); r.autoClear = true; r.render(back.stage.scene, cam);
 }
 r.setAnimationLoop((n) => { if (!hold) render(n); });
-draw(); document.querySelector('#loading')?.remove();
+draw(); document.querySelector('#loading')?.remove(); void inv.load().then((c) => { wearing(c); if (back) back.char = ''; if (!game) draw(); });
 // Hooks for automated checks
-(window as any).__sd = { get game() { return game; }, input, s, hold: (v: boolean) => { hold = v; last = performance.now(); }, step: (ms: number, n = 1) => { for (let i = 0; i < n; i++) render(last + ms); }, hud, snd, school };
+(window as any).__sd = { get game() { return game; }, input, s, inv, collection, hold: (v: boolean) => { hold = v; last = performance.now(); }, step: (ms: number, n = 1) => { for (let i = 0; i < n; i++) render(last + ms); }, hud, snd, school };

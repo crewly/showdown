@@ -77,10 +77,10 @@ function kiln(): MapDef {
   d.protect.push({ x0: -130, z0: -130, x1: 130, z1: 130 });
   d.critical.push({ x: 0, y: 0, z: 0 });
   return {
-    id: 'kiln', name: 'Kiln', text: 'Brickworks yard. High walk on your right, tunnel on your left, open middle.', hx, hz, brushes: d.brushes,
+    id: 'kiln', name: 'Kiln', text: 'Prison boiler block. High walk on your right, tunnel on your left, open middle.', hx, hz, brushes: d.brushes,
     spawns: [{ x: -730, z: 0, yaw: -Math.PI / 2 }, { x: 730, z: 0, yaw: Math.PI / 2 }],
     protect: d.protect, critical: d.critical, zone: { x: 0, y: 0, z: 0 },
-    look: { sun: 0xffe2b8, sky: 0x5fa8d8, haze: 0xf0d9bd, floor: 0xcfae8a, wall: 0xc96f4a, accent: 0x2f6f73, prop: 0xe9ddc9 },
+    look: { sun: 0xffecd0, sky: 0xa9bac0, haze: 0x3b4140, floor: 0x77736a, wall: 0x7d7a6c, accent: 0x40585a, prop: 0x9a978d },
   };
 }
 
@@ -119,10 +119,10 @@ function overpass(): MapDef {
   d.crit(-620, 0); d.crit(-600, -400); d.crit(-600, 400); d.crit(-440, 0); d.crit(-160, 420); d.crit(0, -420, 120); d.crit(-250, -330);
   d.critical.push({ x: 0, y: 0, z: 0 }, { x: 0, y: 120, z: 0 });
   return {
-    id: 'overpass', name: 'Overpass', text: 'Canal lock with a bridge over the zone. Tight, quick, two levels.', hx, hz, brushes: d.brushes,
+    id: 'overpass', name: 'Overpass', text: 'Old wash block with a steel bridge over the zone. Tight, quick, two levels.', hx, hz, brushes: d.brushes,
     spawns: [{ x: -640, z: 0, yaw: -Math.PI / 2 }, { x: 640, z: 0, yaw: Math.PI / 2 }],
     protect: d.protect, critical: d.critical, zone: { x: 0, y: 0, z: 0 },
-    look: { sun: 0xfff1d6, sky: 0x86c0cf, haze: 0xdbe8e2, floor: 0xb9bcae, wall: 0x4f8f86, accent: 0xd9583b, prop: 0xf0ead8 },
+    look: { sun: 0xf6f4e2, sky: 0xa4b9c0, haze: 0x394142, floor: 0x74756c, wall: 0x86897d, accent: 0x75362a, prop: 0x9a988e },
   };
 }
 
