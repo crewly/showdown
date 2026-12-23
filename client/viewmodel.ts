@@ -3,6 +3,7 @@ import * as T from 'three';
 import { clamp } from '../shared/math.ts';
 import { MOTION_TIME, motionOf, type ActId } from '../shared/motions.ts';
 import { fitted, type Fit } from '../shared/attachments.ts';
+import type { Worn } from '../shared/skins.ts';
 import type { WeaponId } from '../shared/weapons.ts';
 import { buildFitted } from './attachments.ts';
 import { Hand, Items, OWN } from './motion.ts';
@@ -18,6 +19,7 @@ interface Held { gun: Gun; rig: T.Group; hands: T.Group[]; arms: T.Group[] }
 const ELBOW = new T.Vector3(-13, -15, -3), DOWN = new T.Vector3(-2.4, -4.2, 8.2).normalize(); // where the free arm comes from, and how it lies while on the weapon
 
 export class ViewModel {
+  worn: Worn = {};
   scene = new T.Scene(); cam = new T.PerspectiveCamera(54, 1, 0.5, 200); private rig!: T.Group; private gun!: Gun; private kept = new Map<string, Held>();
   private old: T.Group | null = null; private oldT = 0; private oldFor = 0; private drawFor = 1; private spr = 0; private sl = 0; private brace = 0; private dive = 0; private vd = 0;
   private free = new Hand(OWN); private items: Items; private acting: ActId | null = null; private actT = 0; private m4 = new T.Matrix4(); private q = new T.Quaternion(); private e = new T.Euler(); private v = new T.Vector3(); private id: WeaponId | null = null; private fit = ''; private flash: T.Sprite; private ft = 0; private hands: T.Group[] = []; private arms: T.Group[] = [];
@@ -30,11 +32,11 @@ export class ViewModel {
     this.flash = new T.Sprite(new T.SpriteMaterial({ map: tex('flash'), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); this.flash.visible = false;
   }
   private set(id: WeaponId, fit: Fit) {
-    this.id = id; this.fit = fit.join(); const key = id + this.fit; let k = this.kept.get(key); if (!k) this.kept.set(key, (k = this.make(id, fit)));
+    this.id = id; this.fit = fit.join(); const key = `${id}|${this.fit}|${this.worn[id]}`; let k = this.kept.get(key); if (!k) this.kept.set(key, (k = this.make(id, fit)));
     if (this.rig) this.rig.visible = false; this.rig = k.rig; this.gun = k.gun; this.hands = k.hands; this.arms = k.arms; this.rig.visible = true; this.gun.muzzle.add(this.flash); this.hands[1].add(this.items.root); this.slash = 1; this.shotAt = 9;
   }
   private make(id: WeaponId, fit: Fit): Held {
-    const gun = buildFitted(id, fit), rig = new T.Group(), hands: T.Group[] = [], arms: T.Group[] = []; gun.root.traverse((o) => { o.castShadow = false; }); rig.add(gun.root); this.scene.add(rig);
+    const gun = buildFitted(id, fit, this.worn[id], 'first'), rig = new T.Group(), hands: T.Group[] = [], arms: T.Group[] = []; gun.root.traverse((o) => { o.castShadow = false; }); rig.add(gun.root); this.scene.add(rig);
     const mk = (at: [number, number, number], s: number) => {
       const g = new T.Group(); g.position.set(...at); const palm = new T.Mesh(new T.SphereGeometry(1.5, 12, 10), this.skin); palm.scale.set(0.95, 1.15, 1.25); g.add(palm);
       for (let i = 0; i < 4; i++) { const f = new T.Mesh(new T.CapsuleGeometry(0.44, 1.5, 3, 8), this.skin); f.position.set(-s * 0.95, 0.95 - i * 0.72, -0.75); f.rotation.set(0, 0.3 * s, Math.PI / 2); g.add(f); }

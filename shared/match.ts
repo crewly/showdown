@@ -12,6 +12,7 @@ import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
+import { validWorn } from './skins.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
 import { fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
@@ -41,7 +42,7 @@ export function validLoadout(l: unknown): Loadout | null {
   if (a.fit !== undefined && (typeof a.fit !== 'object' || !a.fit)) return null;
   const f = a.fit ?? STOCK_FITS, primary = validFit(a.primary, f.primary), side = validFit(a.side, f.side);
   if (!primary || !side) return null;
-  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side } };
+  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side }, skins: validWorn(a.skins) };
 }
 
 export class Match {
@@ -68,7 +69,7 @@ export class Match {
     return s;
   }
   begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
-  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch })); }
+  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch, skins: s.load.skins })); }
   /** How many placed objects this player may keep. */
   cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
   private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
@@ -92,7 +93,8 @@ export class Match {
       case 'sell': this.sell(s, m.id); return;
       case 'load': {
         const l = validLoadout(m.l);
-        if (l) { s.load = l; if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
+        if (l) { s.load = m.l.skins ? l : { ...l, skins: s.load.skins }; // a new loadout without skins keeps the old ones
+          if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;

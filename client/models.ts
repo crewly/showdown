@@ -4,6 +4,7 @@ import { CHARACTERS, type CharId } from '../shared/characters.ts';
 import type { Fit } from '../shared/attachments.ts';
 import { clamp } from '../shared/math.ts';
 import type { ActId } from '../shared/motions.ts';
+import type { Worn } from '../shared/skins.ts';
 import type { WeaponId } from '../shared/weapons.ts';
 import { buildFitted } from './attachments.ts';
 import { Hand, Items, SEEN } from './motion.ts';
@@ -176,7 +177,7 @@ export interface BodyState { x: number; y: number; z: number; yaw: number; pitch
   vy?: number; act?: [ActId, number] | null; hold?: ActId | null; load?: number; draw?: number; scope?: number }
 
 /** A figure whose head, trunk and legs line up with the hit shapes in shared/hit.ts. */
-export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fit?: Fit): Body {
+export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fit?: Fit, worn: Worn = {}): Body {
   const c = CHARACTERS[char].color, root = new T.Group(), owned: T.Material[] = [];
   const edge = (m: T.MeshStandardMaterial) => {
     if (rim === null) return m;
@@ -197,7 +198,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
   if (char === 'haze') { add(head, new T.SphereGeometry(7.8, 16, 12, 0, 6.3, 0, 1.75), pants, 0, 0.2, 1.4, 0.42); for (const s of [-1, 1]) add(torso, new T.CapsuleGeometry(2.6, 10, 4, 10), pad, s * 3.6, 14, 8.4); }
   if (char === 'wisp') { for (const s of [-1, 1]) add(head, new T.ConeGeometry(2, 6.5, 4), suit, s * 4, 7, 0.6, 0, 0, -s * 0.35); add(head, new T.SphereGeometry(6.7, 16, 10, 3.6, 2.2, 0.7, 1.4), paint(0xf7f3ea, 0.35), 0, 0, -0.3); }
   const legs = [-1, 1].map((s) => { const th = group(hips, s * 4.2, 0, 0); add(th, new T.CapsuleGeometry(3.7, 9.5, 4, 10), pants, 0, -8, 0); const sh = group(th, 0, -16, 0); add(sh, new T.CapsuleGeometry(3, 9, 4, 10), pants, 0, -6.5, 0); box(sh, pad, 5, 5, 2, 0, -1, -3, 0, 0.8); const ft = group(sh, 0, -14.5, 0); box(ft, skin, 5, 3.4, 10, 0, 0.2, -1.8, 0, 0.9); return { th, sh, ft }; });
-  const hold = group(torso, 5.5, 17, -9); let gun = buildFitted(weapon, fit), kick = 0;
+  const hold = group(torso, 5.5, 17, -9); let gun = buildFitted(weapon, fit, worn[weapon], 'third'), kick = 0;
   const arms = [1, -1].map((s) => { const g = group(torso, s * 9.5, 20, 0), up = new T.Mesh(new T.CapsuleGeometry(2.5, 9, 4, 8), suit), lo = new T.Mesh(new T.CapsuleGeometry(2.2, 8.5, 4, 8), skin); up.castShadow = lo.castShadow = true; g.add(up, lo); return { g, up, lo }; });
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), up = V(0, 1, 0), tmp = V(), tmp2 = V();
   const mount = () => { hold.clear(); gun.root.scale.setScalar(1.12); gun.root.traverse((o) => { o.castShadow = true; }); hold.add(gun.root); };
@@ -207,7 +208,7 @@ export function buildBody(char: CharId, rim: number | null, weapon: WeaponId, fi
   const limb = (m: T.Mesh, a: T.Vector3, b: T.Vector3) => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(up, tmp2.copy(b).sub(a).normalize()); };
   return {
     root,
-    setGun(w, f) { gun = buildFitted(w, f); mount(); },
+    setGun(w, f) { gun = buildFitted(w, f, worn[w], 'third'); mount(); },
     fire(w) { since = 0; if (w === 'blade') { slash = 0; side = -side; } else kick = Math.min(1.6, kick + ({ shotgun: 1.4, longrifle: 1.5, revolver: 1.2, ricochet: 1.1 }[w as string] ?? 0.55)); },
     flinch() { flinch = 1; },
     hand: (o) => arms[1].g.localToWorld(o.copy(palm)),

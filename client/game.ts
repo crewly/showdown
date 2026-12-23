@@ -12,6 +12,7 @@ import { brushesFor, BUILD_KINDS, OBJECTS, ROT_STEPS, type ObjKind, type Placed 
 import { checkPlacement, type PlaceCtx } from '../shared/placement.ts';
 import { applyKick, B, clonePlayer, currentSpread, eyeOf, newOut, shotDir, stepPlayer, ultOn, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
 import type { EntNet, Ev, Phase, Rival, SeatInfo, ServerMsg } from '../shared/protocol.ts';
+import type { Worn } from '../shared/skins.ts';
 import { WEAPONS } from '../shared/weapons.ts';
 import { bulletFilter, newTrace, type World } from '../shared/world.ts';
 import type { Sound } from './audio.ts';
@@ -29,6 +30,7 @@ const tr = newTrace();
 const TRACER: Record<string, [number, number]> = { revolver: [0xffd9a0, 1.1], pistol: [0xffe7b0, 0.6], autopistol: [0xffe28a, 0.5], shotgun: [0xffc98a, 0.45], smg: [0xffe7b0, 0.5], carbine: [0xffdf9a, 0.7], longrifle: [0xcdf2ff, 1.8] };
 
 export class Game {
+  landed = 0; // hits on the rival this match, used for crate points
   you = 0; map!: MapDef; world!: World; nav!: Nav; stage!: Stage; fx!: Fx; vm!: ViewModel; seats: SeatInfo[] = []; round = 1; rounds = 7; code = ''; ready = false; phase: Phase = 'wait'; left = 0; snap: Snap | null = null; objects = new Map<number, Placed>();
   me!: PState; cam = new T.PerspectiveCamera(70, 1, 1.5, 9000); paused = false; item: ObjKind | null = null; rot = 0; ghostOk = false; ghostWhy = ''; fps = 60; ping = 0;
   private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number; act: ActId | null; t: number }>(); private lastAct: { id: ActId; at: number } | null = null; private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
@@ -48,7 +50,7 @@ export class Game {
     Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
     this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
     this.stage.handOf = (seat) => (seat === this.you ? (this.me?.alive && this.vm.ready ? this.vm.handWorld(this.cam, new T.Vector3()) : null) : this.body?.root.visible ? this.body.hand(new T.Vector3()) : null);
-    this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
+    this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); this.vm.worn = m.seats[m.you].skins ?? {}; for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
   }
   private addObj(o: Placed) { this.dropObj(o.id); const b = brushesFor(o); this.objects.set(o.id, o); this.world.dynamics.push(...b); this.nav.refresh(b); this.stage.setObject(o); }
   private dropObj(id: number) { const old = this.world.dynamics.filter((b) => b.obj === id); this.objects.delete(id); if (!old.length) return; this.world.dynamics = this.world.dynamics.filter((b) => b.obj !== id); this.nav.refresh(old); this.stage.dropObject(id); }
@@ -78,7 +80,7 @@ export class Game {
         for (const r of e.r) { if (e.w !== 'blade' || r[6] === 2) fx.impact(r, wallC); if (!mine && e.w !== 'blade') { const b = new T.Vector3(r[0], r[1], r[2]), t = TRACER[e.w]; if (t && !e.quiet) fx.tracer(foe, b, t[0], t[1] * 1.5, e.w === 'longrifle' ? 0.35 : 0.1); this.whiz(foe, b); } }
         if (e.r.length && e.r[0][6] === 1) this.snd.play('impact', { x: e.r[0][0], y: e.r[0][1], z: e.r[0][2] }, 0.6); break;
       }
-      case 'hit': if (!e.decoy) this.body?.flinch(); this.hud.hit(e, this.cam); this.snd.reward(e.decoy ? 'double' : e.kill ? (e.head ? 'headKill' : 'kill') : e.head ? 'head' : 'body'); break;
+      case 'hit': this.landed++; if (!e.decoy) this.body?.flinch(); this.hud.hit(e, this.cam); this.snd.reward(e.decoy ? 'double' : e.kill ? (e.head ? 'headKill' : 'kill') : e.head ? 'head' : 'body'); break;
       case 'hurt': this.hud.hurt(e.amt, yawTo(e.x - this.me.x, e.z - this.me.z), this); this.snd.play('hurt', null, 1); this.shake = Math.min(1, this.shake + e.amt / 60); break;
       case 'die': if (mine) { this.deadT = 0.001; } else { this.foeDead = 0.001; this.fall = { x: e.dx, z: e.dz }; fx.burst(e.x, e.y + 45, e.z, e.dx, 0.6, e.dz, 40, 220, 0xff6a45, 5, 0.7); } this.hud.death(e, this); break;
       case 'step': this.snd.step(e, e.vol, e.y > 60 && this.map.id === 'overpass'); if (e.ripple) fx.ring(e.x, e.y, e.z, 34, TEAM.foe, 0.7, true); break;
@@ -168,15 +170,17 @@ export class Game {
     if (live && this.phase !== 'done' && p.alive && !(W.sight === 'tube' && p.scope > 0.85)) { this.vm.update(dt, { weapon: W.id, fit: p.fits[p.slot], aim: p.scope, speed: Math.hypot(p.vx, p.vz), ground: p.ground, sprint: p.sprint, draw: p.drawT, reload: p.reloadT, duck: p.duck, slide: p.slideT > 0, armed: this.phase !== 'build', side: 1, hold: this.held() }, w / h); if (this.phase !== 'build') { this.r.clearDepth(); this.r.render(this.vm.scene, this.vm.cam); } }
     this.hud.frame(this, dt, op, h);
   }
+  /** What a player wears on their weapons, on every copy of them, so a decoy never gives itself away. */
+  private wornBy(p: number): Worn { return p === this.you || this.s.rivalSkins ? this.seats[p]?.skins ?? {} : {}; }
   private drawRival(op: Rival | null, dt: number) {
     if (!op) { if (this.body) this.body.root.visible = this.xray!.root.visible = false; return; } const ch = this.seats[1 - this.you]?.char; if (!ch) return;
-    if (this.bodyChar !== ch) { this.body?.dispose(); this.xray?.dispose(); this.bodyChar = ch; this.bodyW = op.weapon + op.fit; this.body = buildBody(ch, TEAM.foe, op.weapon, op.fit); this.xray = buildBody(ch, null, op.weapon, op.fit); const m = new T.MeshBasicMaterial({ color: TEAM.foe, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }); this.xray.root.traverse((o) => { if ((o as T.Mesh).isMesh) { (o as T.Mesh).material = m; o.castShadow = false; o.renderOrder = 8; } }); this.stage.scene.add(this.body.root, this.xray.root); }
+    if (this.bodyChar !== ch) { this.body?.dispose(); this.xray?.dispose(); this.bodyChar = ch; this.bodyW = op.weapon + op.fit; this.body = buildBody(ch, TEAM.foe, op.weapon, op.fit, this.wornBy(1 - this.you)); this.xray = buildBody(ch, null, op.weapon, op.fit); const m = new T.MeshBasicMaterial({ color: TEAM.foe, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }); this.xray.root.traverse((o) => { if ((o as T.Mesh).isMesh) { (o as T.Mesh).material = m; o.castShadow = false; o.renderOrder = 8; } }); this.stage.scene.add(this.body.root, this.xray.root); }
     if (this.bodyW !== op.weapon + op.fit) { this.bodyW = op.weapon + op.fit; this.body!.setGun(op.weapon, op.fit); }
     this.body!.root.visible = true; if (this.foeDead > 0) this.foeDead += dt; const st = { ...op, dead: op.alive ? 0 : Math.max(this.foeDead, 0.001), fallX: this.fall.x, fallZ: this.fall.z }; this.body!.update(dt, st); const x = this.xray!; x.root.visible = op.revealed && op.alive; if (x.root.visible) x.update(dt, st);
   }
   /** A rival's double copies what its owner's hands do, or the motion would tell them apart. */
   private drawDoubles(foe: Rival | null, dt: number) {
-    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, e[9]!, e[10]), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0, act: own ? this.lastAct?.id ?? null : this.snap?.op?.act?.[0] ?? null, t: own ? (performance.now() - (this.lastAct?.at ?? 0)) / 1000 : this.snap?.op?.act?.[1] ?? 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
+    const seen = new Set<number>(); for (const e of this.snap?.en ?? []) { if (e[1] !== 'decoy' && e[1] !== 'double') continue; seen.add(e[0]); let d = this.doubles.get(e[0]); const own = e[2] === this.you; if (!d) { d = { b: buildBody(this.seats[e[2]].char, own ? TEAM.me : TEAM.foe, e[9]!, e[10], this.wornBy(e[2])), x: e[3], y: e[4], z: e[5], yaw: e[6], sp: 0, act: own ? this.lastAct?.id ?? null : this.snap?.op?.act?.[0] ?? null, t: own ? (performance.now() - (this.lastAct?.at ?? 0)) / 1000 : this.snap?.op?.act?.[1] ?? 0 }; this.stage.scene.add(d.b.root); this.doubles.set(e[0], d); }
       const k = 1 - Math.exp(-dt * 25), jump = Math.hypot(e[3] - d.x, e[5] - d.z) > 100, nx = jump ? e[3] : lerp(d.x, e[3], k), nz = jump ? e[5] : lerp(d.z, e[5], k), v = Math.min(300, Math.hypot(nx - d.x, nz - d.z) / Math.max(dt, 0.001)); d.sp += (v - d.sp) * 0.2; d.x = nx; d.z = nz; d.y = jump ? e[4] : lerp(d.y, e[4], k); d.yaw += wrap(e[6] - d.yaw) * k; d.b.update(dt, { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: 0, vx: -Math.sin(d.yaw) * d.sp, vz: -Math.cos(d.yaw) * d.sp, duck: 0, ground: true, slide: false, dead: 0, fallX: 0, fallZ: 0, act: d.act && [d.act, (d.t += dt)], hold: own ? null : foe?.hold, load: own ? 0 : foe?.load }); d.b.root.visible = !own || Math.hypot(d.x - this.cam.position.x, d.z - this.cam.position.z) > 44; } // yours starts inside your own view
     for (const [id, d] of this.doubles) if (!seen.has(id)) { d.b.dispose(); this.doubles.delete(id); }
   }
