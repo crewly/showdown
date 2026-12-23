@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hit sound picker</title>
+<meta name="claude:search" content="A sound board for choosing the reward sounds of an arena shooter: headshots, body hits, kills, wins, reloads. Six sets, from steel ring to dry crunch, each playable alone, over gunfire, eight times in a row or in a short fight. Coral page with dark drum-machine pads and drawn waveforms.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4614a,#2b0f0c);--ink:light-dark(#210a07,#ffe9df);--pad:light-dark(#210a07,#f4614a);--on:light-dark(#ffe9df,#210a07);--wave:light-dark(#ff8f76,#210a07);--pick:light-dark(#ffffff,#ffffff);--line:light-dark(#210a0759,#ffe9df59)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Archivo,Arial,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:clamp(18px,3vw,44px) max(16px,3vw) 40px}
+h1{font-size:clamp(32px,5vw,50px);font-stretch:118%;font-weight:800;line-height:1.05;margin:0 0 6px}
+h2{font-size:24px;font-stretch:112%;font-weight:800;margin:0 0 10px}
+p{margin:0;max-width:62ch}
+button,select{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.row{display:flex;gap:4px;margin-top:16px}
+.events{overflow-x:auto;margin-inline:-16px;padding:3px 16px}
+.seg button,.events button{border:0;background:none;padding:8px 13px;border-radius:8px;font-weight:650;white-space:nowrap}
+.events button{border:2px solid var(--line);flex:none}
+.seg{border:2px solid var(--ink);border-radius:10px;padding:2px;margin-top:10px}
+.seg button{flex:1;padding:6px 4px;border-radius:6px;white-space:normal;line-height:1.15;font-size:15px}
+[aria-pressed=true]{background:var(--ink)!important;color:var(--bg)!important;border-color:var(--ink)!important}
+button:disabled{opacity:.45;cursor:default}
+#now{min-height:24px;margin-top:10px;font-weight:650}
+#pads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:8px}
+.cell{display:grid;grid-template-rows:1fr auto;gap:4px}
+.pad{background:var(--pad);color:var(--on);border:0;border-radius:14px;padding:12px 14px;text-align:left;display:flex;flex-direction:column;box-shadow:0 5px 0 light-dark(#a8331f,#98301f);touch-action:manipulation}
+.pad:active{transform:translateY(4px);box-shadow:0 1px 0 light-dark(#a8331f,#98301f)}
+.pad b{font-size:clamp(19px,2.4vw,26px);font-stretch:114%;font-weight:800;line-height:1.1}
+.pad span{font-size:14px;line-height:1.25;margin-top:3px;flex:1}
+.pad svg{width:100%;height:clamp(54px,9vw,104px);margin-top:8px;display:block}
+.pad path{fill:var(--wave)}
+.pad.live path{fill:var(--on)}
+.choose{border:0;background:none;font-weight:650;border-radius:8px;margin-top:6px}
+.choose::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-radius:50%;margin-right:8px;vertical-align:-2px}
+.choose[aria-pressed=true]::before{background:currentColor}
+.lower{display:grid;gap:32px;margin-top:36px;border-top:2px solid var(--ink);padding-top:24px}
+label{font-weight:650;display:block;margin-top:14px}
+select{width:100%;background:var(--bg);border:2px solid var(--ink);border-radius:10px;padding:8px 10px;font-size:16px;margin-top:6px}
+select option{background:light-dark(#fff,#210a07);color:light-dark(#210a07,#fff)}
+.check{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer}
+.check input{width:24px;height:24px;flex:none;accent-color:var(--ink)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:0}
+dt,dd{padding:7px 0;margin:0;border-bottom:1px solid var(--line)}dd{text-align:right;font-weight:750}
+.go{background:var(--ink);color:var(--bg);border:0;border-radius:10px;padding:10px 20px;font-weight:750;margin-top:16px}
+.plain[hidden],.plain[hidden]+br{display:none}#fill{padding-left:0}.plain{border:0;background:none;text-decoration:underline;text-underline-offset:3px;padding:10px 12px;margin-top:16px}
+#copied{margin-top:8px;overflow-wrap:anywhere;user-select:text}
+@media(min-width:820px){#pads{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.lower{grid-template-columns:1fr 1fr;gap:56px}.events button{flex:1 0 auto;padding-inline:9px}}
+@media(prefers-reduced-motion:no-preference){.pad{transition:transform .06s,box-shadow .06s}}
+</style></head><body><main>
+<h1>Hit sound picker</h1>
+<p>Tap a pad to hear it, then choose your favourite for each moment. Turn your media volume up.</p>
+<div class="row events" id="events" role="group" aria-label="Moment"></div>
+<div class="row seg" id="modes" role="group" aria-label="How to play it"></div>
+<p id="now" role="status">Loading sounds…</p>
+<div id="pads"></div>
+<div class="lower">
+<section><h2>The mix around it</h2>
+<label id="el">How far rewards stand out</label><div class="row seg" id="emph" role="group" aria-labelledby="el"></div>
+<p id="emphText" style="margin-top:8px"></p>
+<label for="gun">Gun</label><select id="gun"></select>
+<label class="check" for="rising"><input type="checkbox" id="rising">Body hits climb in pitch when you land several in a row</label>
+<p>Gunfire here is the game’s own current sound, turned up to a full level.</p></section>
+<section><h2>Your picks</h2><dl id="picks"></dl>
+<button class="plain" id="fill" hidden></button><br><button class="go" id="copy">Copy my picks</button><button class="plain" id="clear">Clear</button><p id="copied" role="status"></p></section>
+</div></main>
+<script type="module" src="review.js"></script></body></html>
