@@ -26,7 +26,7 @@ export class Hud {
     E.zb = h('div', 'zonebar hide', '', r); E.za = h('i', 'a', '', E.zb); E.zc = h('i', 'b', '', E.zb);
     E.vital = h('div', 'vital', '', r); E.hp = h('b', '', '100', E.vital); const v = h('div', '', '', E.vital); E.spd = h('div', 'spd', '', v); E.hpb = h('i', '', '', h('div', 'bar', '', v));
     E.ammo = h('div', 'ammo', '', r); E.wn = h('span', '', '', E.ammo); E.am = h('b', '', '', E.ammo); E.rs = h('em', '', '', E.ammo);
-    E.kit = h('div', 'kit', '', r); for (let i = 0; i < 3; i++) { const s = h('div', 'slot', '', E.kit); h('span', '', '', s); h('kbd', '', '', s); h('b', '', '', s); h('i', '', '', s); this.slots.push(s); }
+    E.kit = h('div', 'kit', '', r); for (let i = 0; i < 4; i++) { const s = h('div', 'slot', '', E.kit); h('span', '', '', s); h('kbd', '', '', s); h('b', '', '', s); h('i', '', '', s); this.slots.push(s); }
     E.cross = h('canvas', 'cross', '', r); this.cg = (E.cross as HTMLCanvasElement).getContext('2d')!; E.hitm = h('div', 'hitm', '', r); for (let i = 0; i < 4; i++) { const l = h('i', '', '', E.hitm); l.style.transform = `rotate(${45 + i * 90}deg) translateY(-13px)`; }
     E.banner = h('div', 'banner hide', '', r); E.bt = h('b', '', '', E.banner); E.bx = h('span', '', '', E.banner);
     E.build = h('div', 'build hide', '', r); const m = h('div', 'money', '', E.build); E.cash = h('b', '', '', m); E.cnt = h('span', '', '', m); E.why = h('span', 'why', '', m); const it = h('div', 'items', '', E.build);
@@ -38,7 +38,7 @@ export class Hud {
   private buttons() {
     const b = (id: string, label: string, size: number, right: number, bottom: number, a: Parameters<Input['button']>[1], mode: 'hold' | 'tap' | 'toggle' = 'hold') => { const e = h('div', `tb ${id}`, label, this.touch); e.style.cssText = `width:${size}px;height:${size}px;${right >= 0 ? `right:calc(${right}px + env(safe-area-inset-right))` : `left:calc(${-right}px + env(safe-area-inset-left))`};bottom:${bottom}px`; if (a) this.input.button(e, a, mode); this.tb[id] = e; return e; };
     b('fire', 'Fire', 84, 74, 62, 'fire'); b('jump', 'Jump', 62, 12, 20, 'jump'); b('crouch', 'Crouch', 58, 84, 4, 'crouch'); b('alt', 'Scope', 54, 14, 92, 'alt', 'toggle'); b('reload', 'Reload', 50, 166, 40, 'reload', 'tap'); b('swap', 'Swap', 50, 170, 98, null as never);
-    b('g1', '', 58, 120, 158, 'g1'); b('g2', '', 58, 54, 164, 'g2'); b('ability', '', 62, 4, 222, 'ability');
+    b('g1', '', 58, 120, 158, 'g1'); b('g2', '', 58, 54, 164, 'g2'); b('ability', '', 62, 4, 222, 'ability'); b('ult', '', 60, 72, 228, 'ult');
     this.tap(this.tb.swap, () => { const g = this.g; if (g?.me) this.input.slot = g.me.slot === 0 ? 1 : 0; });
     b('place', 'Place', 84, 30, 84, null as never); b('turnb', 'Rotate', 58, 122, 100, null as never); b('sell', 'Remove', 58, 40, 178, null as never); b('kitb', 'Loadout', 60, -14, 200, null as never); b('readyb', 'Ready', 60, -86, 200, null as never);
     this.tap(this.tb.place, () => this.g?.place()); this.tap(this.tb.turnb, () => { if (this.g) this.g.rot++; }); this.tap(this.tb.sell, () => this.g?.remove()); this.tap(this.tb.kitb, () => this.onLoad()); this.tap(this.tb.readyb, () => this.g?.link.send({ t: 'ready' }));
@@ -49,7 +49,7 @@ export class Hud {
   end() { this.root.classList.add('hide'); this.g = null; for (const n of this.nums) n.el.remove(); this.nums = []; }
   wait(s: string) { this.onWait(s); } fail(s: string) { this.onFail(s); }
   seats(g: Game) {
-    const a = g.seats[g.you], b = g.seats[1 - g.you], E = this.e; if (!a) return; set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : ''); set(E.cash, String(a.budget)); this.item(g);
+    const a = g.seats[g.you], b = g.seats[1 - g.you], E = this.e; if (!a) return; set(E.an, a.name); set(E.as, String(a.score)); set(E.bn, b?.name ?? 'Waiting'); set(E.bs, String(b?.score ?? 0)); set(E.ar, g.phase === 'build' && a.ready ? 'Ready' : ''); set(E.br, b && !b.online ? 'Away' : g.phase === 'build' && b?.ready ? 'Ready' : b?.touch ? 'Touch' : ''); set(E.cash, String(a.budget)); this.item(g);
     if (g.phase === 'done') this.onDone(g);
   }
   item(g: Game) { const m = g.seats[g.you]?.budget ?? 0; this.items.forEach((e, i) => { const k = BUILD_KINDS[i]; e.classList.toggle('on', g.item === k); e.classList.toggle('no', OBJECTS[k].cost > m); }); }
@@ -58,7 +58,7 @@ export class Hud {
     for (const [key, t] of [['Click', 'place'], [keyName(k.turn), 'rotate'], ['Right-click', 'remove'], [keyName(k.load), 'loadout'], [keyName(k.ready), 'ready']]) { h('kbd', '', key, E.keys); E.keys.append(` ${t}   `); }
     if (b) this.onBuild();
     if (b) this.banner(`Round ${g.round}`, 'Build your side of the arena', 1.8); if (g.phase === 'count') this.banner('Get ready', '', 2.6); if (g.phase === 'live') this.banner('Fight', '', 0.8); this.seats(g); if (g.phase === 'done') { this.e.banner.classList.add('hide'); this.onDone(g); }
-    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
+    for (const id of ['fire', 'jump', 'crouch', 'alt', 'reload', 'swap', 'g1', 'g2', 'ability', 'ult']) this.tb[id].classList.toggle('hide', b); for (const id of ['place', 'turnb', 'sell', 'kitb', 'readyb']) this.tb[id].classList.toggle('hide', !b);
   }
   banner(t: string, sub: string, time: number) { this.e.banner.classList.remove('hide', 'fade'); void this.e.banner.offsetWidth; this.e.banner.classList.add('fade'); set(this.e.bt, t); set(this.e.bx, sub); this.e.bx.classList.toggle('hide', !sub); this.bannerT = time; }
   roundEnd(win: number, why: string, g: Game) { this.banner(win < 0 ? 'Draw' : win === g.you ? 'Round won' : 'Round lost', why, 4); }
@@ -77,8 +77,9 @@ export class Hud {
     set(E.hp, String(Math.max(0, p.hp))); E.hpb.style.width = `${p.hp}%`; E.vital.classList.toggle('low', p.hp <= 35); set(E.spd, `${Math.round(Math.hypot(p.vx, p.vz))} u/s`);
     set(E.wn, p.reloadT > 0 ? 'Reloading' : w.name); set(E.am, w.mag ? String(p.ammo[p.slot]) : '–'); E.am.classList.toggle('dry', w.mag > 0 && p.ammo[p.slot] <= w.mag * 0.25); set(E.rs, w.mag ? String(p.reserve[p.slot]) : '');
     const ab = CHARACTERS[p.char].ability; const S = (i: number, name: string, key: string, n: number, cd: number, max: number, b: string) => { const e = this.slots[i], c = e.children as unknown as HTMLElement[]; set(c[0], name); set(c[1], key); set(c[2], n > 0 && cd <= 0 ? String(n) : cd > 0 ? String(Math.ceil(cd)) : '0'); c[3].style.height = cd > 0 ? `${clamp(cd / max, 0, 1) * 100}%` : '0'; e.classList.toggle('off', n <= 0); if (t) { const q = this.tb[b]; const s = `${name}|${n}|${Math.ceil(cd)}`; if (q.dataset.s !== s) { q.dataset.s = s; q.replaceChildren(name); h('small', '', cd > 0 ? `${Math.ceil(cd)}s` : String(n), q); q.classList.toggle('off', n <= 0); } } };
-    S(0, ab.name, keyName(this.s.binds.ability), p.abN, p.abN ? 0 : p.abCd, ab.cooldown, 'ability'); for (let i = 0; i < 2; i++) { const d = GADGETS[p.gad[i]]; S(i + 1, d.name, keyName(this.s.binds[i ? 'g2' : 'g1']), p.gadN[i], p.gadCd[i], d.cooldown, i ? 'g2' : 'g1'); } if (t) { this.tb.alt.classList.toggle('hide', !w.zoom || g.phase === 'build'); if (!w.zoom && this.lastWeapon) this.tb.alt.classList.remove('on'); }
-    if (g.phase === 'build') { const n = g.count(); set(E.cnt, `budget left, ${n} of ${RULES.maxObjects} placed`); set(E.why, g.ghostWhy); }
+    S(0, ab.name, keyName(this.s.binds.ability), p.abN, p.abN ? 0 : p.abCd, ab.cooldown, 'ability'); for (let i = 0; i < 2; i++) { const d = GADGETS[p.gad[i]]; S(i + 1, d.name, keyName(this.s.binds[i ? 'g2' : 'g1']), p.gadN[i], p.gadCd[i], d.cooldown, i ? 'g2' : 'g1'); } { const u = CHARACTERS[p.char].ultimate, on = p.ultT > 0, full = p.ult >= RULES.ultRounds, txt = on ? `${Math.ceil(p.ultT)}s` : full ? 'Ready' : `${p.ult}/${RULES.ultRounds}`; S(3, u.name, keyName(this.s.binds.ult), full || on ? 1 : 0, 0, 1, 'ult'); set(this.slots[3].children[2] as HTMLElement, txt); this.slots[3].classList.toggle('full', full); if (t) { const m = this.tb.ult.querySelector('small'); if (m) set(m as HTMLElement, txt); } }
+    if (t) { this.tb.alt.classList.toggle('hide', !w.zoom || g.phase === 'build'); if (!w.zoom && this.lastWeapon) this.tb.alt.classList.remove('on'); }
+    if (g.phase === 'build') { const n = g.count(); set(E.cnt, `budget left, ${n} of ${g.seats[g.you]?.cap ?? RULES.maxObjects} placed`); set(E.why, g.ghostWhy); }
     // The crosshair opens as wide as the real shot cone, so it never lies about accuracy
     const sc = w.zoom && p.scope >= 0.85; E.scope.classList.toggle('hide', !sc || !p.alive); const c = this.s.cross, px = (r: number) => (Math.tan(r) / Math.tan((g.cam.fov * Math.PI) / 360)) * (H / 2), sp = Math.hypot(p.vx, p.vz);
     const full = px(currentSpread(p)), rest = px(spreadOf(w, 0, true, p.duck, 0, p.scope)), noBloom = px(spreadOf(w, sp, p.ground, p.duck, 0, p.scope)), want = w.zoom ? 0 : (w.pellets > 1 ? rest : 0) + (c.move ? noBloom - rest : 0) + (c.fire ? full - noBloom : 0); this.xgap += (want - this.xgap) * Math.min(1, dt * 30);

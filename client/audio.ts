@@ -65,6 +65,7 @@ export class Sound {
       case 'out': this.click(o, t, 1500, 0.5); this.hiss(o, t + 0.02, 'bandpass', 1800, 900, 2, 0.08, 0.22); break;
       case 'in': this.click(o, t, 1100, 0.7); this.tone(o, t, 'sine', 180, 90, 0.05, 0.5); break;
       case 'rack': this.click(o, t, 2000, 0.6); this.click(o, t + 0.09, 1400, 0.7); break;
+      case 'ult': this.tone(o, t, 'sawtooth', 90, 360, 0.75, 0.3, 0.05); this.tone(o, t, 'sine', 180, 720, 0.75, 0.35, 0.05); this.hiss(o, t, 'bandpass', 400, 3200, 1.2, 0.78, 0.5, 0.3); this.tone(o, t + 0.78, 'sine', 120, 40, 0.4, 1.1); this.hiss(o, t + 0.78, 'lowpass', 2400, 200, 0.7, 0.35, 0.8); break;
       case 'boltOpen': this.click(o, t, 2300, 0.45); this.hiss(o, t + 0.05, 'bandpass', 1700, 2600, 2.5, 0.09, 0.25); this.click(o, t + 0.14, 1500, 0.55); break;
       case 'boltShut': this.hiss(o, t, 'bandpass', 2600, 1700, 2.5, 0.08, 0.25); this.click(o, t + 0.08, 1400, 0.65); this.click(o, t + 0.17, 2100, 0.5); break;
       case 'slap': this.hiss(o, t, 'lowpass', 1600, 500, 0.8, 0.05, 0.5); this.click(o, t + 0.015, 1700, 0.9); this.tone(o, t + 0.015, 'triangle', 900, 780, 0.09, 0.14); break;

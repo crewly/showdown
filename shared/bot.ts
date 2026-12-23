@@ -97,7 +97,7 @@ export class Bot implements Brain {
   private planBuild(m: Match, me: Seat) {
     this.plan = [];
     const nav = m.nav, foeSpawn = m.map.spawns[1 - me.id], sg = me.id ? 1 : -1, sniper = me.load.primary === 'longrifle';
-    let money = me.budget, room = RULES.maxObjects - m.countOf(me.id);
+    let money = me.budget, room = m.cap(me) - m.countOf(me.id);
     const menu: [ObjKind, number][] = [['barrier', 3], ['crate', 2.5], ['sandbag', 1.5], ['wall', 2], ['window', sniper ? 2 : 0.8], ['pillar', 1], ['fence', 0.6]];
     for (let t = 0; t < 60 && room > 0 && money >= 50 && this.plan.length < 6; t++) {
       const x = sg * this.r(60, m.map.hx * 0.72), z = this.r(-m.map.hz + 60, m.map.hz - 60), n = nav.nearest(x, 0, z);
@@ -146,7 +146,7 @@ export class Bot implements Brain {
       const d = dist3(eye, head), off = Math.abs(wrap(yawTo(f.x - p.x, f.z - p.z) - this.yaw));
       if (off < 55 * DEG || (d < 130 && off < 95 * DEG)) {
         vis = m.world.sees(eye, head) || m.world.sees(eye, body);
-        if (vis && m.smoked(eye, body) && d > (CHARACTERS[me.char].mods.smokeSight ?? 0)) vis = false;
+        if (vis && m.smoked(eye, body) && d > m.smokeSight(me)) vis = false;
       }
       if (m.tick < foe.revealed) this.known = { x: f.x, y: f.y, z: f.z, t: this.now, sure: 0.95 };
     }
@@ -383,7 +383,8 @@ export class Bot implements Brain {
         const close = k !== null && fresh < 5 && dist < 520;
         const ownHalf = (me.id ? 1 : -1) * p.x > m.map.hx * 0.22;
         if (urgent || (!close && (ownHalf || sk.sense < 0.4 || this.styleBias > 0.12))) b |= B.SPRINT;
-        else if (sk.sense > 0.8 && dist < 300 && fresh < 2.5) b |= B.CROUCH; // quiet approach
+        else if (sk.sense > 0.8 && dist < 300 && fresh < 2.5) b |= B.CROUCH;
+        else if (sk.sense > 0.5 && close && !m.zoneOpen) b |= B.WALK; // quiet approach
         // Long clear run: slide or hop for speed
         if (sk.move > 0.7 && !close && this.path.length - this.pi > 16 && p.slideCd <= 0 && Math.hypot(p.vx, p.vz) > 270 && this.rand() < 0.02) this.slideT = 0.55;
       }
@@ -448,6 +449,10 @@ export class Bot implements Brain {
       if (g === 'gravity' && this.visible && dist < 480 && dist > 200 && STYLE[p.weapons[p.slot]].still) { press(i, 6); return this.key; }
       if (g === 'scanner' && !this.visible && (m.ents.some((e) => e.o === foe.id && (e.k === 'sensor' || e.k === 'decoy' || e.k === 'double' || e.k === 'beacon')) || (this.mood === 'zone' && this.rand() < 0.05))) { press(i, 6); return this.key; }
       if (g === 'pad' && this.mood === 'hunt' && p.ground && fresh > 6 && this.path.length - this.pi > 24 && this.rand() < 0.1) { press(i, 10); return this.key; }
+    }
+    if (p.ult >= RULES.ultRounds) {
+      const go = { vex: this.visible && dist > 140 && dist < 650, mason: this.visible && hurt && off < 0.6, iris: !this.visible && fresh > 1.5, haze: k !== null && off < 0.5 && dist > 220 && dist < 600 && fresh < 3, wisp: k !== null && !this.visible && fresh < 5 && dist < 800 }[me.char];
+      if (go) { this.key = B.ULT; this.held = 3; this.gadT = 1; return this.key; }
     }
     const ab = CHARACTERS[me.char].ability.id;
     const dbl = ab === 'swap' ? m.mine(me, 'double') : undefined;
