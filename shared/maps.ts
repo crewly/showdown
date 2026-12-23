@@ -60,6 +60,11 @@ function kiln(): MapDef {
   d.box(-432, 248, -304, 392, 0, 144);
   d.box(-208, 248, -112, 392, 0, 144);
   d.box(-304, 248, -208, 392, 104, 144); // lintel over a short tunnel
+  // Screens that cut the long views between the gaps
+  d.box(-330, -186, -310, -76, 0, 112, 'metal');
+  d.box(-520, 330, -500, 470, 0, 112, 'metal');
+  d.box(-396, 118, -376, 208, 0, 112, 'metal');
+  d.box(-500, -330, -400, -312, 0, 88, 'metal');
   // Around the zone
   d.box(-200, -232, -152, -184, 0, 144, 'concrete');
   d.box(-176, 72, -160, 176, 0, 46, 'concrete');
@@ -96,8 +101,13 @@ function overpass(): MapDef {
   d.ramp(-224, -512, -64, -400, 0, 120, 1);
   // Rails with gaps
   d.box(-64, -240, -56, -96, 120, 156, 'metal'); d.box(-64, 40, -56, 180, 120, 156, 'metal');
+  // Screens under the bridge cut the long views between the doors
+  d.box(-8, -256, 8, -150, 0, 104, 'concrete');
   // Ground cover
-  d.box(-344, -72, -296, 72, 0, 112, 'concrete');
+  d.box(-344, -72, -296, 150, 0, 112, 'concrete');
+  d.box(-430, -236, -410, -128, 0, 112, 'metal');
+  d.box(-300, -390, -280, -296, 0, 112, 'metal');
+  d.box(-456, 330, -436, 420, 0, 112, 'metal');
   d.box(-232, 184, -120, 216, 0, 112);
   d.box(-232, 216, -200, 344, 0, 112);
   d.box(-200, -168, -152, -120, 0, 50, 'wood');

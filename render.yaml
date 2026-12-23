@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: showdown
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS # other sites that may connect, separated by commas
+        value: https://crewly.github.io
+      - key: NODE_VERSION
+        value: "22"

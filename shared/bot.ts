@@ -7,6 +7,7 @@ import type { Brain, Match, Seat } from './match.ts';
 import { clamp, DEG, dist2, dist3, pitchTo, rng, wrap, yawTo, type V3 } from './math.ts';
 import { CELL } from './nav.ts';
 import { OBJECTS, type ObjKind } from './objects.ts';
+import { checkPlacement } from './placement.ts';
 import { B, currentSpread, eyeOf, weaponOf, type Cmd } from './player.ts';
 import type { Loadout } from './protocol.ts';
 import type { WeaponId } from './weapons.ts';
@@ -58,20 +59,21 @@ export class Bot implements Brain {
   hear(x: number, y: number, z: number) {
     if (this.visible) return;
     const e = 90 * (1.2 - this.skill.sense);
+    if (!this.known || this.now - this.known.t > 3) this.heard = true;
     if (this.known && this.known.t > this.now - 0.4 && this.known.sure > 0.8) return;
     this.known = { x: x + this.r(-e, e), y, z: z + this.r(-e, e), t: this.now, sure: 0.6 };
   }
   hurt(x: number, z: number) { this.hurtAt = this.now; if (!this.visible) this.known = { x, y: 0, z, t: this.now, sure: 0.85 }; }
 
   phase(m: Match, me: Seat) {
-    this.path = []; this.goal = -1; this.track = []; this.visible = false; this.known = null; this.saw = 0; this.burst = this.rest = 0; this.moodT = 0; this.lastHp = 100; this.held = 0; this.slotWish = 0; this.losCache.clear();
+    this.path = []; this.goal = -1; this.track = []; this.visible = false; this.known = null; this.saw = 0; this.post = -1; this.heard = false; this.avoid = null; this.burst = this.rest = 0; this.moodT = 0; this.lastHp = 100; this.held = 0; this.slotWish = 0; this.losCache.clear();
     if (m.phase === 'build') {
       if (this.lastScore === me.score && m.round > 1) this.lostRounds++; else this.lostRounds = 0;
       this.lastScore = me.score;
       this.yaw = me.ps.yaw; this.pitch = 0; this.mood = 'build';
       this.pickLoadout(m, me); this.planBuild(m, me);
     }
-    if (m.phase === 'count') { this.yaw = me.ps.yaw; for (let i = 0; i < 16; i++) this.lane[i] = this.rand() * 1.4 * this.skill.sense; this.styleBias = this.r(-0.3, 0.3); this.mood = this.rand() < 0.3 * this.skill.sense ? 'hold' : 'hunt'; this.moodT = 5; }
+    if (m.phase === 'count') { this.yaw = me.ps.yaw; for (let i = 0; i < 16; i++) this.lane[i] = this.rand() * 1.4 * this.skill.sense; this.styleBias = this.r(-0.3, 0.3); this.opening = this.rand(); this.mood = 'hunt'; this.moodT = 60; }
   }
 
   /** Keeps what works, changes plans after losing. Regular and up also answer the rival's weapon. */
@@ -120,8 +122,13 @@ export class Bot implements Brain {
       this.pressT -= DT;
       if (this.pressT <= 0) {
         this.pressT = this.r(0.3, 0.7) * (1.6 - this.skill.sense * 0.6);
-        if (m.place(me, job.kind, job.x, y, job.z, job.rot) || ++job.tries > 3) this.plan.shift();
-        else { job.x += this.r(-40, 40); job.z += this.r(-40, 40); job.rot += Math.floor(this.r(-2, 3)); }
+        // Try a few spots by eye, the way a player slides the preview around until it turns green
+        let done = false; const ctx = m.placeCtx(me, true);
+        for (let i = 0; i < 7 && !done; i++) {
+          const w = i * 11, x = job.x + this.r(-w, w), z = job.z + this.r(-w, w), rot = job.rot + (i > 2 ? Math.floor(this.r(-2, 3)) : 0);
+          if (checkPlacement({ kind: job.kind, x, y, z, rot }, ctx).ok) done = m.place(me, job.kind, x, y, z, rot);
+        }
+        if (done || ++job.tries > 1) this.plan.shift();
       }
       return 0;
     }
@@ -171,7 +178,9 @@ export class Bot implements Brain {
   // ---------- walking ----------
   private regionCost = (m: Match) => (n: number) => {
     const nav = m.nav, i = Math.floor(((nav.cx(n) + m.map.hx) / (m.map.hx * 2)) * 4), j = Math.floor(((nav.cz(n) + m.map.hz) / (m.map.hz * 2)) * 4);
-    return this.lane[clamp(j, 0, 3) * 4 + clamp(i, 0, 3)];
+    let c = this.lane[clamp(j, 0, 3) * 4 + clamp(i, 0, 3)];
+    if (this.avoid && this.avoid.t > this.now) { const d = Math.abs(nav.cz(n) - this.avoid.z); if (d < 190 && Math.abs(nav.cx(n) - this.avoid.x) > 90) c += 2.5; } // flank: stay out of the rival's lane
+    return c;
   };
   /** Buttons to move along a path to a node. */
   private walk(m: Match, me: Seat, goal: number, near: number): number {
@@ -271,6 +280,16 @@ export class Bot implements Brain {
       else if (this.rand() < 0.4 * sk.sense) this.setMood('hold', this.r(1, 2.4)); else this.setMood('hunt', 6);
     }
     if (!this.visible && m.zoneOpen && this.mood !== 'zone' && this.mood !== 'cover' && (urgent || this.moodT <= 0)) this.setMood('zone', 6);
+    // A new sound: listen and hold an angle, go around, or push
+    if (this.heard) {
+      this.heard = false;
+      if (!this.visible && !m.zoneOpen && this.mood !== 'cover' && dist > 260) {
+        const roll = this.rand();
+        if (roll < 0.55 * sk.sense) this.setMood('hold', this.r(2, 5.5));
+        else if (roll < 0.85 * sk.sense) { this.avoid = { x: k!.x, z: k!.z, t: this.now + 6 }; this.setMood('hunt', 7); }
+        else this.setMood('hunt', 6);
+      }
+    }
     if (this.moodT <= 0 && !this.visible) {
       if (this.mood === 'cover') this.setMood(this.rand() < 0.5 ? 'hold' : 'hunt', this.r(1.2, 3));
       else if (this.mood === 'hold') this.setMood(m.zoneOpen ? 'zone' : 'hunt', 7);
@@ -351,14 +370,19 @@ export class Bot implements Brain {
       if (k && fresh < 6 && this.peekT < 0.22) b |= this.push(-(k.z - p.z) / dist * this.strafe, (k.x - p.x) / dist * this.strafe); else { b |= this.brake(me); if (this.styleBias > 0.1) b |= B.CROUCH; }
     } else {
       let goal = this.goal;
-      if (this.mood === 'zone') { const z = m.map.zone; goal = nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }
+      // Opening: most rounds start by taking a position and watching before moving on
+      if (this.opening < 0.62 * sk.sense + 0.1 && this.mood === 'hunt' && !k && m.phase === 'live') {
+        if (this.post < 0) { const c = m.nav.crit, sg = me.id ? 1 : -1; for (let i = 0; i < 20 && this.post < 0; i++) { const n = c[Math.floor(this.rand() * c.length)], x = m.nav.cx(n) * sg; if (x > 120 && x < m.map.hx * 0.72) this.post = n; } }
+        goal = this.post; if (goal < 0 || dist2(m.nav.cx(goal), m.nav.cz(goal), p.x, p.z) < 40) { this.opening = 1; this.post = -1; this.setMood('hold', this.r(2.5, 7)); return b; }
+      } else      if (this.mood === 'zone') { const z = m.map.zone; goal = nav.nearest(z.x + this.strafe * 34, z.y, z.z + this.strafe * 20); }
       else if (k && fresh < 7) goal = nav.nearest(k.x, k.y, k.z);
       else if (goal < 0 || !this.path.length) goal = this.patrol(m, me);
       if (this.mood === 'zone' && inZone) { this.peekT -= DT; if (this.peekT <= 0) { this.peekT = this.r(0.6, 1.6); this.glance = this.r(-2.5, 2.5); this.glanceT = 0.44; this.strafe *= -1; } b |= this.brake(me) | (sk.sense > 0.5 ? B.CROUCH : 0); }
       else {
         b |= this.walk(m, me, goal, 30);
         const close = k !== null && fresh < 5 && dist < 520;
-        if (!close || urgent) b |= B.SPRINT;
+        const ownHalf = (me.id ? 1 : -1) * p.x > m.map.hx * 0.22;
+        if (urgent || (!close && (ownHalf || sk.sense < 0.4 || this.styleBias > 0.12))) b |= B.SPRINT;
         else if (sk.sense > 0.8 && dist < 300 && fresh < 2.5) b |= B.CROUCH; // quiet approach
         // Long clear run: slide or hop for speed
         if (sk.move > 0.7 && !close && this.path.length - this.pi > 16 && p.slideCd <= 0 && Math.hypot(p.vx, p.vz) > 270 && this.rand() < 0.02) this.slideT = 0.55;
@@ -436,7 +460,7 @@ export class Bot implements Brain {
     }
     return 0;
   }
-  private key = 0;
+  private key = 0; private opening = 1; private heard = false; private avoid: { x: number; z: number; t: number } | null = null; private post = -1;
 }
 import { newTrace } from './world.ts';
 const scratch = newTrace();

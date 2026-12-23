@@ -1,19 +1,21 @@
 // Every sound is synthesised, so each weapon can have its own voice without audio files.
 import type { WeaponId } from '../shared/weapons.ts';
+import { REWARDS, type Reward } from './rewards.ts';
 
 type At = { x: number; y: number; z: number } | null;
 export class Sound {
-  ctx: AudioContext | null = null; private out!: GainNode; private noise!: AudioBuffer; volume = 0.7; private wind: GainNode | null = null; occluded: (p: { x: number; y: number; z: number }) => boolean = () => false;
+  ctx: AudioContext | null = null; private out!: GainNode; private direct!: GainNode; private noise!: AudioBuffer; volume = 0.7; private wind: GainNode | null = null; occluded: (p: { x: number; y: number; z: number }) => boolean = () => false;
   /** Browsers only allow audio after a click or tap. */
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const A = window.AudioContext ?? (window as any).webkitAudioContext; if (!A) return;
     const c = (this.ctx = new A({ latencyHint: 'interactive' })), k = c.createDynamicsCompressor(); k.threshold.value = -14; k.ratio.value = 5; k.attack.value = 0.002; k.release.value = 0.12;
     this.out = c.createGain(); this.out.gain.value = this.volume; this.out.connect(k); k.connect(c.destination);
+    this.direct = c.createGain(); this.direct.gain.value = this.volume * 0.8; this.direct.connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const n = c.createBufferSource(), f = c.createBiquadFilter(); n.buffer = this.noise; n.loop = true; f.type = 'lowpass'; f.frequency.value = 260; this.wind = c.createGain(); this.wind.gain.value = 0.02; n.connect(f); f.connect(this.wind); this.wind.connect(this.out); n.start();
   }
-  setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); }
+  setVolume(v: number) { this.volume = v; if (this.ctx) { this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02); this.direct.gain.setTargetAtTime(v * 0.8, this.ctx.currentTime, 0.02); } }
   listener(x: number, y: number, z: number, yaw: number) {
     const l = this.ctx?.listener; if (!l) return; const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     if (l.positionX) { l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z; l.forwardX.value = fx; l.forwardY.value = 0; l.forwardZ.value = fz; l.upY.value = 1; l.upZ.value = 0; l.upX.value = 0; } else { l.setPosition(x, y, z); l.setOrientation(fx, 0, fz, 0, 1, 0); }
@@ -48,13 +50,11 @@ export class Sound {
       case 'blade': this.hiss(o, t, 'bandpass', 900, 3600, 1.6, 0.15, 0.5, 0.05); break;
     }
   }
+  reward(n: Reward) { if (!this.ctx) return; REWARDS[n]({ tone: (t, ty, a, b, l, g, k) => this.tone(this.direct, t, ty, a, b, l, g, k), noise: (t, f, a, b, q, l, g, k) => this.hiss(this.direct, t, f, a, b, q, l, g, k) }, this.ctx.currentTime); }
   step(at: At, vol: number, metal = false) { if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, (at ? 1.5 : 0.22) * vol, 190), v = 0.85 + Math.random() * 0.3; this.hiss(o, t, 'lowpass', 1500 * v, 300, 0.8, 0.075, 0.55); this.tone(o, t, 'sine', 105 * v, 48, 0.06, 0.6); if (metal) this.tone(o, t, 'triangle', 420 * v, 380, 0.09, 0.1); this.hiss(o, t + 0.045, 'highpass', 3200, 4200, 0.6, 0.035, 0.1); }
   play(n: string, at: At = null, vol = 1) {
     if (!this.ctx) return; const t = this.ctx.currentTime, o = this.bus(at, vol * (at ? 1.2 : 0.7), 260);
     switch (n) {
-      case 'hit': this.tone(o, t, 'triangle', 1500, 900, 0.05, 0.5); this.hiss(o, t, 'bandpass', 2600, 1700, 2, 0.04, 0.5); break;
-      case 'head': this.tone(o, t, 'triangle', 2350, 2300, 0.16, 0.5); this.tone(o, t, 'sine', 3530, 3500, 0.22, 0.28); this.hiss(o, t, 'highpass', 4000, 3000, 1, 0.03, 0.6); break;
-      case 'kill': [523, 784, 1047].forEach((f, i) => this.tone(o, t + i * 0.055, 'triangle', f, f, 0.24, 0.4)); this.tone(o, t, 'sine', 90, 40, 0.3, 0.8); break;
       case 'hurt': this.tone(o, t, 'sine', 160, 60, 0.13, 0.9); this.hiss(o, t, 'lowpass', 900, 200, 1, 0.12, 0.7); break;
       case 'land': this.hiss(o, t, 'lowpass', 800, 160, 0.8, 0.14, 0.8); this.tone(o, t, 'sine', 90, 38, 0.12, 0.9); break;
       case 'jump': this.hiss(o, t, 'bandpass', 700, 1300, 1, 0.09, 0.25); break;
@@ -73,8 +73,6 @@ export class Sound {
       case 'tick': this.tone(o, t, 'triangle', 880, 860, 0.05, 0.3); break;
       case 'go': this.tone(o, t, 'triangle', 660, 660, 0.1, 0.4); this.tone(o, t + 0.1, 'triangle', 990, 990, 0.3, 0.5); break;
       case 'zone': [440, 554, 659].forEach((f, i) => this.tone(o, t + i * 0.12, 'sawtooth', f, f, 0.3, 0.13)); break;
-      case 'win': [523, 659, 784, 1047].forEach((f, i) => this.tone(o, t + i * 0.1, 'triangle', f, f, 0.5, 0.33)); break;
-      case 'lose': [392, 349, 294].forEach((f, i) => this.tone(o, t + i * 0.15, 'triangle', f, f * 0.97, 0.5, 0.33)); break;
       case 'break': this.hiss(o, t, 'lowpass', 3500, 200, 0.7, 0.45, 1.1); for (let i = 0; i < 6; i++) this.hiss(o, t + Math.random() * 0.25, 'bandpass', 500 + Math.random() * 1500, 300, 3, 0.09, 0.6); break;
       case 'glass': for (let i = 0; i < 12; i++) this.tone(o, t + Math.random() * 0.22, 'triangle', 2200 + Math.random() * 4200, 2000, 0.1, 0.12); this.hiss(o, t, 'highpass', 4500, 3000, 1, 0.25, 0.6); break;
       case 'impact': this.hiss(o, t, 'bandpass', 2600, 900, 1.2, 0.05, 0.5); break;
