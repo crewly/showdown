@@ -11,8 +11,8 @@ import { brushesFor, BUILD_KINDS, OBJECTS, type ObjKind, type Placed } from './o
 import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
-import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
-import { fitted, STOCK_FITS, validFit } from './attachments.ts';
+import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
+import { fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
@@ -421,9 +421,12 @@ export class Match {
     this.addObject(r.obj); this.fx('plant', s.id, r.obj.x, r.obj.y, r.obj.z);
     return true;
   }
+  /** The gun a copy is seen with. Copies never hold the blade. */
+  private shown(p: PState): [WeaponId, Fit] { const i = p.slot === 2 ? 0 : p.slot; return [p.weapons[i], p.fits[i]]; }
   private double(s: Seat, k: 'decoy' | 'double', life: number) {
     const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
+    // The guns in hand, since the loadout may already hold the choice for the next round
+    Object.assign(ps, { weapons: [...s.ps.weapons], fits: [...s.ps.fits], x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });
   }
   private ability(s: Seat, eye: V3, d: V3) {
@@ -557,7 +560,7 @@ export class Match {
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
         if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
-          const { primary: w, fit } = this.seats[e.o].load, def = fitted(w, fit?.primary); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
+          const [w, fit] = this.shown(p), def = fitted(w, fit); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
       } else if (e.k === 'beacon') {
         if (e.t <= 0) this.spendBeacon(own);
@@ -659,7 +662,7 @@ export class Match {
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;
-    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st]);
+    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st, ...(e.ps ? this.shown(e.ps) : [])] as EntNet);
     for (const s of this.seats) {
       s.send({ t: 's', k: this.tick, a: s.ack, me: s.ps, op: this.rival(s), en, ev: s.ev, ph: this.phase, tl: n2(this.left), zp: [n2(this.zone[0]), n2(this.zone[1])], zo: this.zoneOpen, pr: (this.tick < s.scan! ? 1 : 0) | (this.tick < s.jammed ? 2 : 0) | (s.teleAt ? 4 : 0) });
       s.ev = [];
