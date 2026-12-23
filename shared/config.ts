@@ -15,6 +15,7 @@ export const MOVE = {
   gravity: 800,
   jumpSpeed: 302, // about 57 units high
   sprintMul: 1.2,
+  walkMul: 0.52, // the quiet walk: no footsteps
   duckMul: 0.4,
   slideMinSpeed: 235,
   slideBoost: 365,
@@ -37,10 +38,16 @@ export const RULES = {
   zoneRadius: 96,
   roundEndTime: 4.5,
   overtimeDrain: 6, // hp per second outside the zone after time runs out
-  budget: 600,
-  loserBonus: 150,
-  maxObjects: 9, // per player, across rounds
+  buildEvery: 3, // building comes before rounds 1, 4, 7 and so on
+  budget: 900, // per build phase
+  behindBonus: 100, // for whoever has won fewer rounds
+  maxObjects: 9, // per player, across rounds. Whoever has won fewer rounds may keep one more
+  ultRounds: 3, // rounds played before an ultimate is ready, win or lose
+  ultWarn: 0.8, // seconds between the loud warning and the effect
   reach: 300,
   playerClearance: 14, // free space kept around a player's hull when something is placed
   maxRewind: 0.25, // seconds of lag compensation
 };
+
+/** Most rounds a match can last. First to 8 means at most 15. */
+export const MATCH_LENGTHS = [5, 9, 15, 25, 31], DEFAULT_LENGTH = 15;

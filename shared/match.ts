@@ -9,14 +9,15 @@ import { clamp, dirFrom, dist3, lerp, rng, type V3 } from './math.ts';
 import { Nav } from './nav.ts';
 import { brushesFor, BUILD_KINDS, OBJECTS, type ObjKind, type Placed } from './objects.ts';
 import { checkPlacement, type PlaceCtx } from './placement.ts';
-import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv } from './player.ts';
+import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
+import { fitted, STOCK_FITS, validFit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
   id: number; k: EntKind; o: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number;
-  t: number; st: number; gad?: GadgetId; ps?: PState; dmg?: number; bounces?: number; clock: number;
+  t: number; st: number; gad?: GadgetId; ps?: PState; dmg?: number; bounces?: number; maxBounces?: number; clock: number;
 }
 export interface Seat {
   id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
@@ -36,7 +37,10 @@ export function validLoadout(l: unknown): Loadout | null {
   const a = l as Loadout;
   if (!a || !PRIMARIES.includes(a.primary) || !SIDEARMS.includes(a.side) || !Array.isArray(a.gad) || a.gad.length !== 2) return null;
   if (!a.gad.every((g) => typeof g === 'string' && Object.hasOwn(GADGETS, g)) || a.gad[0] === a.gad[1]) return null;
-  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]] };
+  if (a.fit !== undefined && (typeof a.fit !== 'object' || !a.fit)) return null;
+  const f = a.fit ?? STOCK_FITS, primary = validFit(a.primary, f.primary), side = validFit(a.side, f.side);
+  if (!primary || !side) return null;
+  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side } };
 }
 
 export class Match {
@@ -54,17 +58,21 @@ export class Match {
     const id = this.seats.length;
     if (!CHAR_IDS.includes(char)) char = 'vex';
     const s: Seat = {
-      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
+      ult: 0, ultAt: 0, seen: 0, touch: false,
+      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
       ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, spent: new Map(), stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
     };
     this.seats.push(s);
     this.spawn(s);
     return s;
   }
-  begin() { this.round = 0; for (const s of this.seats) { s.score = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.startBuild(-1); }
-  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again })); }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
-  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round }); }
+  begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
+  info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch })); }
+  /** How many placed objects this player may keep. */
+  cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
+  private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
 
   // ---------- messages ----------
@@ -83,7 +91,7 @@ export class Match {
       case 'sell': this.sell(s, m.id); return;
       case 'load': {
         const l = validLoadout(m.l);
-        if (l) { s.load = l; if (this.phase === 'build') this.equip(s); }
+        if (l) { s.load = l; if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
@@ -107,7 +115,7 @@ export class Match {
     s.placeCredit--;
     if (typeof kind !== 'string' || !BUILD_KINDS.includes(kind)) { this.deny(s, 'Invalid request'); return false; }
     if (s.budget < OBJECTS[kind].cost) { this.deny(s, 'Not enough budget'); return false; }
-    if (this.countOf(s.id) >= RULES.maxObjects) { this.deny(s, `Limit of ${RULES.maxObjects} objects reached`); return false; }
+    if (this.countOf(s.id) >= this.cap(s)) { this.deny(s, `Limit of ${this.cap(s)} objects reached`); return false; }
     const r = checkPlacement({ kind, x, y, z, rot }, this.placeCtx(s, true));
     if (!r.ok) { this.deny(s, r.why); return false; }
     s.budget -= OBJECTS[kind].cost;
@@ -153,25 +161,38 @@ export class Match {
 
   // ---------- rounds ----------
   private equip(s: Seat) {
-    const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
-    p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck;
+    const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
+    p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck; p.ult = s.ult;
     s.ps = p;
   }
   private spawn(s: Seat) {
     const a = this.map.spawns[s.id];
-    s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
-    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
+    s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
+    s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
-  private startBuild(loser: number) {
-    this.round++; this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0; this.world.gateOn = true;
+  overtime = false; // tied one win short of the match. The arena starts empty again
+  /** Opens the next round: with a build phase when one is due, otherwise straight to the countdown. */
+  private nextRound() {
+    this.round++;
+    const last = this.need() - 1, fresh = !this.overtime && last > 0 && this.seats.every((s) => s.score === last);
+    if (fresh) { this.overtime = true; this.clearAll(); }
+    this.reset();
+    if (fresh || (!this.overtime && (this.round - 1) % RULES.buildEvery === 0)) this.startBuild(); else this.startLive();
+    this.seatsChanged();
+  }
+  private reset() {
+    this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0;
     for (const o of [...this.objects.values()]) if (o.until) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
+    for (const s of this.seats) { s.ready = false; s.spent.clear(); s.placeCredit = 5; }
+  }
+  private startBuild() {
+    this.world.gateOn = true;
     for (const s of this.seats) {
-      s.ready = false; s.spent.clear(); s.placeCredit = 5;
-      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (s.id === loser ? RULES.loserBonus : 0);
+      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0);
       this.spawn(s);
     }
-    this.setPhase('build', RULES.buildTime); this.seatsChanged();
+    this.setPhase('build', RULES.buildTime);
   }
   private startLive() {
     this.world.gateOn = false;
@@ -181,12 +202,11 @@ export class Match {
   private endRound(win: number, why: string) {
     if (this.phase !== 'live') return;
     if (win >= 0) this.seats[win].score++;
+    for (const s of this.seats) s.ult = Math.min(RULES.ultRounds, s.ult + 1);
     this.history.push({ win, why, time: RULES.roundTime - this.left + this.over });
     this.all({ k: 'round', win, why });
     this.setPhase('over', RULES.roundEndTime); this.seatsChanged();
-    this.loser = win < 0 ? -1 : 1 - win;
   }
-  private loser = -1;
   forfeit(s: Seat) { const w = 1 - s.id; if (this.phase === 'done' || !this.seats[w]) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); this.seats[w].score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
   need() { return Math.ceil(this.opts.rounds / 2); }
 
@@ -199,17 +219,21 @@ export class Match {
     else if (this.phase === 'count' && this.left <= 0) this.setPhase('live', RULES.roundTime);
     else if (this.phase === 'over' && this.left <= 0) {
       if (this.seats.some((s) => s.score >= this.need())) { this.setPhase('done', 0); this.seatsChanged(); this.opts.onDone?.(this.seats[0].score > this.seats[1].score ? 0 : 1); }
-      else this.startBuild(this.loser);
+      else this.nextRound();
     }
     this.fields = [];
     for (const e of this.ents) if (e.k === 'gravity' || e.k === 'pad') this.fields.push({ k: e.k, x: e.x, y: e.y, z: e.z, yaw: e.yaw });
 
-    for (const s of this.seats) {
+    // Neither player may gain from being handled first: the order swaps every tick, and damage lands after both have acted
+    this.held = [];
+    for (const s of this.tick & 1 ? this.seats : [...this.seats].reverse()) {
       s.placeCredit = Math.min(5, s.placeCredit + DT * 5);
       if (s.brain) s.queue.push(s.brain.think(this, s, this.seats[1 - s.id]));
       s.credit = Math.min(16, s.credit + 1);
       while (s.queue.length && s.credit >= 1) { s.credit--; this.run(s, s.queue.shift()!); }
     }
+    const held = this.held; this.held = null; for (const f of held) f();
+    if (this.phase === 'live') for (const s of this.seats) this.stepUlt(s);
     for (const s of this.seats) { s.hist.push({ k: this.tick, x: s.ps.x, y: s.ps.y, z: s.ps.z, duck: s.ps.duck }); if (s.hist.length > 40) s.hist.shift(); }
     this.stepEnts();
     if (this.phase === 'live') this.stepRules();
@@ -232,7 +256,7 @@ export class Match {
     const out = newOut();
     stepPlayer(p, c, this.env(s), out);
     const quiet = CHARACTERS[s.char].mods.stepRange ?? 1;
-    if (out.stepped && p.duck < 0.5) this.sound(s, 'step', (p.sprint ? 720 : 500) * quiet, p.sprint ? 1 : 0.7);
+    if (out.stepped && p.duck < 0.5 && !(s.char === 'wisp' && ultOn(p))) this.sound(s, 'step', (p.sprint ? 720 : 500) * quiet, p.sprint ? 1 : 0.7);
     if (out.landed > 250) this.sound(s, 'land', 800 * quiet, 0.9);
     if (out.jumped) this.sound(s, 'jump', 600 * quiet, 0.6);
     if (out.slid) this.sound(s, 'slide', 900, 0.8);
@@ -258,8 +282,8 @@ export class Match {
     const p = s.ps, w = weaponOf(p), rad = currentSpread(p);
     const eye = { x: p.x, y: eyeOf(p), z: p.z }, foe = this.seats[1 - s.id];
     if (w.id === 'ricochet') {
-      const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand()));
-      this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * DISC.speed, vy: d.y * DISC.speed, vz: d.z * DISC.speed, t: DISC.life, dmg: w.damage, bounces: 0 });
+      const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand())), disc = w.disc ?? DISC;
+      this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * disc.speed, vy: d.y * disc.speed, vz: d.z * disc.speed, t: DISC.life, dmg: w.damage, bounces: 0, maxBounces: disc.bounces });
       this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: [] });
     } else {
       const at = this.where(foe, c.v), rays: number[][] = [];
@@ -273,12 +297,12 @@ export class Match {
           dmg += r.dmg; head ||= r.part === 'head'; [hx, hy, hz] = r.ray; if (r.decoy) decoy = true;
         }
       }
-      this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: rays });
+      this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: rays, ...(w.quiet && { quiet: true }) });
       s.stats.shots++;
       if (decoy) s.ev.push({ k: 'hit', amt: 0, head: false, x: hx, y: hy, z: hz, kill: false, decoy: true });
       else if (dmg > 0) { s.stats.hits++; if (head) s.stats.heads++; this.damage(foe, s, dmg, w.id, head, hx, hy, hz); }
     }
-    this.noise(p.x, p.y, p.z, w.id === 'blade' ? 200 : 2500, s.id);
+    this.noise(p.x, p.y, p.z, w.id === 'blade' ? 200 : w.noise ?? 2500, s.id);
     applyKick(p, c.s);
   }
 
@@ -317,7 +341,9 @@ export class Match {
     return { ray: [o.x + d.x * from, o.y + d.y * from, o.z + d.z * from, 0, 1, 0, 1].map(n2), dmg: 0, part: null as Part | null, decoy: false };
   }
 
+  private held: (() => void)[] | null = null;
   damage(to: Seat, by: Seat | null, amt: number, w: string, head: boolean, x: number, y: number, z: number) {
+    if (this.held) { this.held.push(() => this.damage(to, by, amt, w, head, x, y, z)); return; }
     if (!to.ps.alive || this.phase !== 'live') return;
     amt = Math.max(1, Math.round(amt));
     to.ps.hp -= amt;
@@ -349,6 +375,7 @@ export class Match {
   private use(s: Seat, i: number) {
     const p = s.ps, d = dirFrom(p.yaw, p.pitch), eye = { x: p.x, y: eyeOf(p), z: p.z };
     if (i === 2) { this.ability(s, eye, d); return; }
+    if (i === 3) { s.ult = 0; s.ultAt = this.tick + Math.round(RULES.ultWarn * TICK); this.fx('ult', s.id, p.x, p.y + 40, p.z); this.noise(p.x, p.y, p.z, 5000, s.id); return; }
     const id = p.gad[i], def = GADGETS[id];
     const pay = () => { p.gadN[i]--; p.gadCd[i] = def.cooldown; };
     const toss = (gad: GadgetId) => {
@@ -395,7 +422,7 @@ export class Match {
     return true;
   }
   private double(s: Seat, k: 'decoy' | 'double', life: number) {
-    const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
+    const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
     Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });
   }
@@ -427,6 +454,43 @@ export class Match {
       }
       case 'swap': pay(); this.double(s, 'double', 6); this.fx('throw', s.id, p.x, p.y, p.z); break;
     }
+  }
+  /** Moving upright. Sensors and sweeps miss anyone who crouches or stands still. */
+  private stands(p: PState) { return Math.hypot(p.vx, p.vz) > 60 && !p.ducked; }
+  /** Starts an ultimate once its warning is over, and runs Iris's pulses. */
+  private stepUlt(s: Seat) {
+    const p = s.ps, f = this.seats[1 - s.id];
+    if (!p.alive) { s.ultAt = 0; return; }
+    if (s.char === 'iris' && ultOn(p) && Math.floor(p.ultT / 0.9) !== Math.floor((p.ultT + DT) / 0.9)) {
+      this.fx('scan', s.id, p.x, p.y, p.z);
+      if (f.ps.alive && this.tick >= s.jammed && this.stands(f.ps)) { f.revealed = this.tick + Math.round(0.6 * TICK); s.brain?.hear(f.ps.x, f.ps.y, f.ps.z); }
+    }
+    if (!s.ultAt || this.tick < s.ultAt) return;
+    s.ultAt = 0;
+    if (s.char === 'mason') {
+      let n = 0;
+      for (const [turn, far] of [[0, 110], [0.95, 105], [-0.95, 105]]) {
+        const a = p.yaw + turn, r = checkPlacement({ kind: 'snapwall', x: p.x - Math.sin(a) * far, y: p.y, z: p.z - Math.cos(a) * far, rot: Math.round(a / (Math.PI / 12)) }, this.placeCtx(s, false));
+        if (!r.ok) continue;
+        r.obj.until = this.tick + CHARACTERS.mason.ultimate.time * TICK; r.obj.max *= 1.5; this.addObject(r.obj); this.fx('plant', s.id, r.obj.x, r.obj.y, r.obj.z); n++;
+      }
+      if (!n) { this.deny(s, 'No room here. Your ultimate is still ready'); s.ult = p.ult = RULES.ultRounds; p.ultT = 0; }
+    } else if (s.char === 'haze') {
+      const d = dirFrom(p.yaw, 0), eye = eyeOf(p), t = this.world.trace(p.x, eye, p.z, p.x + d.x * 330, eye, p.z + d.z * 330, 0, 0, tr2, bulletFilter);
+      for (let i = 0; i < 5; i++) { const a = (i * Math.PI) / 2 + p.yaw, r = i < 4 ? 125 : 0; this.spawnEnt({ k: 'smoke', o: s.id, x: t.x + Math.cos(a) * r, y: p.y + 45, z: t.z + Math.sin(a) * r, t: CHARACTERS.haze.ultimate.time }); }
+      this.fx('smoke', s.id, t.x, t.y, t.z);
+    } else if (s.char === 'wisp') for (const turn of [-0.9, 0, 0.9]) { this.double(s, 'decoy', CHARACTERS.wisp.ultimate.time); const e = this.ents[this.ents.length - 1]; e.yaw = e.ps!.yaw = p.yaw + turn; }
+  }
+  /** How far this player sees through smoke. */
+  smokeSight(s: Seat) { return s.char === 'haze' && ultOn(s.ps) ? 420 : CHARACTERS[s.char].mods.smokeSight ?? 0; }
+  /** Could this player see the rival about now? Generous, so that nobody pops into view around a corner. */
+  private inSight(s: Seat, f: Seat): boolean {
+    const a = s.ps, b = f.ps, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, px = (-dz / l) * 20, pz = (dx / l) * 20;
+    for (const q of [0, 0.25]) {
+      const eye = { x: a.x + a.vx * q, y: eyeOf(a), z: a.z + a.vz * q };
+      for (const [x, z] of [[0, 0], [px, pz], [-px, -pz], [b.vx * 0.25, b.vz * 0.25]]) for (const y of [62, 8]) if (this.world.sees(eye, { x: b.x + x, y: b.y + y, z: b.z + z })) return true;
+    }
+    return false;
   }
   private countAll(id: number) { let n = 0; for (const o of this.objects.values()) if (o.owner === id) n++; return n; }
 
@@ -479,7 +543,7 @@ export class Match {
         const every = e.k === 'dart' ? 1.5 : 1;
         if (this.tick >= own.jammed && Math.floor(e.clock / every) !== Math.floor((e.clock - DT) / every) && foe.ps.alive) {
           const p = foe.ps, at = { x: p.x, y: p.y + 40, z: p.z }, me = { x: e.x, y: e.y, z: e.z };
-          const moving = Math.hypot(p.vx, p.vz) > 120;
+          const moving = this.stands(p);
           if (dist3(at, me) < (e.k === 'dart' ? 900 : SENSOR_R) && (e.k === 'dart' || moving) && this.world.sees(me, at) && !this.smoked(me, at)) {
             foe.revealed = this.tick + Math.round((e.k === 'dart' ? 1.2 : 0.7) * TICK); own.brain?.hear(p.x, p.y, p.z);
             this.fx('ping', e.o, e.x, e.y, e.z);
@@ -493,7 +557,7 @@ export class Match {
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
         if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
-          const w = this.seats[e.o].load.primary; this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true }); foe.brain?.hear(p.x, p.y, p.z);
+          const { primary: w, fit } = this.seats[e.o].load, def = fitted(w, fit?.primary); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
       } else if (e.k === 'beacon') {
         if (e.t <= 0) this.spendBeacon(own);
@@ -534,7 +598,7 @@ export class Match {
         if (o && b.mat === 'glass') { o.glass = true; this.syncObject(o); this.all({ k: 'glass', id: o.id }); left *= 1 - n.t; continue; }
         this.hurtObject(b.obj, 28);
       }
-      if (++e.bounces! > DISC.bounces) { e.t = 0; this.fx('pop', e.o, e.x, e.y, e.z); return; }
+      if (++e.bounces! > (e.maxBounces ?? DISC.bounces)) { e.t = 0; this.fx('pop', e.o, e.x, e.y, e.z); return; }
       const k = 2 * (e.vx * n.x + e.vy * n.y + e.vz * n.z);
       e.vx -= n.x * k; e.vy -= n.y * k; e.vz -= n.z * k; e.x += n.x * 0.1; e.y += n.y * 0.1; e.z += n.z * 0.1;
       e.st = e.bounces!; left *= 1 - n.t; this.fx('bounce', e.o, e.x, e.y, e.z);
@@ -587,8 +651,11 @@ export class Match {
   rival(s: Seat): Rival | null {
     const f = this.foe(s);
     if (!f) return null;
-    const p = f.ps;
-    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: this.tick < f.revealed, hp: p.alive ? 1 : 0 };
+    const p = f.ps, d = dist3(p, s.ps), eye = { x: s.ps.x, y: eyeOf(s.ps), z: s.ps.z }, at = { x: p.x, y: p.y + 45, z: p.z };
+    const shown = this.tick < f.revealed || (d < this.smokeSight(s) && this.world.sees(eye, at) && this.smoked(eye, at));
+    // A changed client must not be able to show a rival behind a wall, so a hidden rival is not sent at all
+    if (this.phase === 'live' && p.alive && s.ps.alive && !shown) { if (this.inSight(s, f)) s.seen = this.tick; if (this.tick - s.seen > TICK / 2) return null; }
+    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: shown, hp: p.alive ? 1 : 0 };
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;
@@ -599,7 +666,7 @@ export class Match {
     }
   }
 }
-export interface Seat { scan?: number }
+export interface Seat { scan?: number; ult: number; ultAt: number; seen: number; touch: boolean }
 
 const qt = newTrace();
 /** Where a wall or crate dropped in a hurry goes: on the floor where you look, 62 to 170 units ahead. */

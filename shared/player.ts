@@ -1,13 +1,14 @@
 // The part of a player that both sides simulate. The client predicts it, the server decides it.
-import { DT, HULL, MOVE } from './config.ts';
+import { DT, HULL, MOVE, RULES } from './config.ts';
 import { clamp, DEG, dirFrom } from './math.ts';
 import { newTrace, type World } from './world.ts';
-import { spreadOf, WEAPONS, type WeaponId } from './weapons.ts';
+import { spreadOf, type WeaponId } from './weapons.ts';
+import { fitted, SCOPE, STOCK, STOCK_FITS, type Fit, type Fits } from './attachments.ts';
 import { GADGETS, GRAV_H, GRAV_R, type GadgetId } from './gadgets.ts';
 import { CHARACTERS, type CharId } from './characters.ts';
 
 export const B = {
-  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, CROUCH: 32, SPRINT: 64, FIRE: 128, ALT: 256, RELOAD: 512, G1: 1024, G2: 2048, ABILITY: 4096,
+  FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, JUMP: 16, CROUCH: 32, SPRINT: 64, FIRE: 128, ALT: 256, RELOAD: 512, G1: 1024, G2: 2048, ABILITY: 4096, WALK: 8192, ULT: 16384,
 } as const;
 
 export interface Cmd {
@@ -25,27 +26,31 @@ export interface PState {
   slideT: number; slideCd: number; dashT: number; dashX: number; dashZ: number;
   sprint: boolean; prev: number; // buttons held last tick
   jumpBuf: number; step: number; padT: number;
-  char: CharId; weapons: WeaponId[]; slot: number; ammo: number[]; reserve: number[];
+  char: CharId; weapons: WeaponId[]; fits: Fit[]; slot: number; ammo: number[]; reserve: number[];
   next: number; reloadT: number; drawT: number; shot: number; settle: number;
   punchP: number; punchY: number; bloom: number; scope: number;
   gad: GadgetId[]; gadN: number[]; gadCd: number[]; abN: number; abCd: number;
+  ult: number; ultT: number; // rounds charged, seconds left including the warning
+  keep: number; // after a slide, the most speed a jump may carry on. 0 when it does not matter
   hp: number; alive: boolean;
 }
 
-export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: GadgetId[]): PState {
-  const weapons: WeaponId[] = [primary, side, 'blade'];
+export function newPlayer(char: CharId, primary: WeaponId, side: WeaponId, gad: GadgetId[], fit: Fits = STOCK_FITS): PState {
+  const weapons: WeaponId[] = [primary, side, 'blade'], fits = [fit.primary, fit.side, STOCK], defs = weapons.map((w, i) => fitted(w, fits[i]));
   return {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: true, ducked: false, duck: 0,
     slideT: 0, slideCd: 0, dashT: 0, dashX: 0, dashZ: 0, sprint: false, prev: 0, jumpBuf: 0, step: 0, padT: 0,
-    char, weapons, slot: 0, ammo: weapons.map((w) => WEAPONS[w].mag), reserve: weapons.map((w) => WEAPONS[w].reserve),
+    char, weapons, fits, slot: 0, ammo: defs.map((w) => w.mag), reserve: defs.map((w) => w.reserve),
     next: 0, reloadT: 0, drawT: 0, shot: 0, settle: 0, punchP: 0, punchY: 0, bloom: 0, scope: 0,
-    gad: [...gad], gadN: gad.map((g) => GADGETS[g].charges), gadCd: [0, 0], abN: CHARACTERS[char].ability.charges, abCd: 0, hp: 100, alive: true,
+    gad: [...gad], gadN: gad.map((g) => GADGETS[g].charges), gadCd: [0, 0], abN: CHARACTERS[char].ability.charges, abCd: 0, ult: 0, ultT: 0, keep: 0, hp: 100, alive: true,
   };
 }
-export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
+export const clonePlayer = (p: PState): PState => ({ ...p, weapons: [...p.weapons], fits: [...p.fits], ammo: [...p.ammo], reserve: [...p.reserve], gad: [...p.gad], gadN: [...p.gadN], gadCd: [...p.gadCd] });
+/** Is the ultimate running, after its warning? */
+export const ultOn = (p: PState) => p.ultT > 0 && p.ultT <= CHARACTERS[p.char].ultimate.time;
 export const eyeOf = (p: PState) => p.y + HULL.eyeStand - (HULL.eyeStand - HULL.eyeDuck) * p.duck;
 export const hullH = (p: PState) => (p.ducked ? HULL.duck : HULL.stand);
-export const weaponOf = (p: PState) => WEAPONS[p.weapons[p.slot]];
+export const weaponOf = (p: PState) => fitted(p.weapons[p.slot], p.fits[p.slot]);
 export const currentSpread = (p: PState) => spreadOf(weaponOf(p), Math.hypot(p.vx, p.vz), p.ground, p.duck, p.bloom, p.scope);
 
 /** Things that bend movement: gravity wells and launch pads. */
@@ -99,6 +104,7 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   if (press & B.CROUCH && p.ground && speed > M.slideMinSpeed && p.slideCd <= 0) {
     const s = Math.max(speed, M.slideBoost) / speed;
     p.vx *= s; p.vz *= s;
+    p.keep = Math.max(speed, M.maxSpeed * def.speed * M.sprintMul); // the slide's own push ends with the slide
     p.slideT = M.slideTime; p.slideCd = M.slideCooldown * (mods.slideCd ?? 1);
     out.slid = true;
   }
@@ -111,10 +117,12 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
   const wx = -sy * f + cy * r, wz = -cy * f - sy * r;
   let wish = f || r ? M.maxSpeed * def.speed : 0;
-  p.sprint = (b & B.SPRINT) !== 0 && f > 0 && !(b & B.FIRE) && p.scope === 0 && !p.ducked;
+  const walk = (b & B.WALK) !== 0;
+  p.sprint = (b & B.SPRINT) !== 0 && !walk && f > 0 && !(b & B.FIRE) && p.scope === 0 && !p.ducked;
+  if (p.char === 'vex' && ultOn(p)) wish *= 1.12;
   if (p.sprint) wish *= M.sprintMul;
-  if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul;
-  if (p.scope > 0) wish *= 0.5;
+  if (p.duck > 0.3 && p.slideT <= 0) wish *= M.duckMul; else if (walk) wish *= M.walkMul;
+  if (p.scope > 0) wish *= def.scopeSpeed ?? SCOPE.speed;
 
   // Dash
   if (p.dashT > 0) {
@@ -126,11 +134,13 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   // Jump. A press shortly before landing still counts.
   if (press & B.JUMP) p.jumpBuf = 0.06; else p.jumpBuf = Math.max(0, p.jumpBuf - DT);
   if (p.ground && (p.jumpBuf > 0 || (M.autoBhop && b & B.JUMP))) {
-    const s = Math.hypot(p.vx, p.vz);
-    if (s > M.bhopMaxSpeed && p.dashT <= 0) { p.vx *= M.bhopMaxSpeed / s; p.vz *= M.bhopMaxSpeed / s; }
+    const s = Math.hypot(p.vx, p.vz), top = Math.min(M.bhopMaxSpeed, p.keep || Infinity);
+    if (s > top && p.dashT <= 0) { p.vx *= top / s; p.vz *= top / s; }
+    p.keep = 0;
     p.vy = M.jumpSpeed; p.ground = false; p.slideT = 0; p.jumpBuf = 0; out.jumped = true;
   }
 
+  if (p.keep && p.slideT <= 0 && Math.hypot(p.vx, p.vz) <= p.keep) p.keep = 0;
   if (p.dashT <= 0) {
     if (p.ground) {
       friction(p, p.slideT > 0 ? M.slideFriction : M.friction, p.slideT > 0 ? 0 : M.stopSpeed);
@@ -156,7 +166,7 @@ function movePlayer(p: PState, b: number, env: StepEnv, out: StepOut) {
   if (!wasGround && p.ground) { out.landed = -fall; p.step = 40; }
   if (p.ground && p.slideT <= 0) {
     p.step += Math.hypot(p.vx, p.vz) * DT;
-    if (p.step > 78) { p.step = 0; out.stepped = true; }
+    if (p.step > 78) { p.step = 0; out.stepped = !walk || Math.hypot(p.vx, p.vz) > 150; }
   }
 }
 
@@ -280,10 +290,12 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
   p.bloom = Math.max(0, p.bloom - w.bloomDecay * DT * (p.settle > w.interval ? 1 : 0.15));
   for (let i = 0; i < 2; i++) p.gadCd[i] = Math.max(0, p.gadCd[i] - DT);
   if (p.abN < char.ability.charges) { p.abCd -= DT; if (p.abCd <= 0) { p.abN++; p.abCd = char.ability.cooldown; } } else p.abCd = char.ability.cooldown;
+  p.ultT = Math.max(0, p.ultT - DT);
+  if (p.char === 'vex' && ultOn(p)) p.abCd = Math.min(p.abCd, 1.3);
   if (!env.armed) { p.scope = 0; return; }
 
   if (c.w >= 0 && c.w < 3 && c.w !== p.slot) {
-    p.slot = c.w; p.drawT = WEAPONS[p.weapons[c.w]].draw * (char.mods.drawMul ?? 1);
+    p.slot = c.w; p.drawT = fitted(p.weapons[c.w], p.fits[c.w]).draw * (char.mods.drawMul ?? 1);
     p.reloadT = 0; p.scope = 0; p.shot = 0; p.bloom = 0; p.next = 0; p.punchP = p.punchY = 0; out.drew = true;
     return;
   }
@@ -292,6 +304,7 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
   // Abilities and gadgets fire on release, so holding the key shows a preview
   if (release & B.G1 && p.gadN[0] > 0 && p.gadCd[0] <= 0) out.use = 0;
   else if (release & B.G2 && p.gadN[1] > 0 && p.gadCd[1] <= 0) out.use = 1;
+  if (press & B.ULT && p.ult >= RULES.ultRounds) { p.ult = 0; p.ultT = RULES.ultWarn + char.ultimate.time; out.use = 3; }
   if (char.ability.id === 'dash') {
     if (press & B.ABILITY && p.abN > 0) {
       let f = (c.b & B.FWD ? 1 : 0) - (c.b & B.BACK ? 1 : 0); const r = (c.b & B.RIGHT ? 1 : 0) - (c.b & B.LEFT ? 1 : 0);
@@ -303,8 +316,8 @@ function weaponStep(p: PState, c: Cmd, env: StepEnv, out: StepOut) {
 
   // Scope
   if (w.zoom) {
-    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && p.next < w.interval - 0.2 && p.ground;
-    p.scope = clamp(p.scope + (want ? DT / 0.2 : -DT / 0.08), 0, 1);
+    const want = (c.b & B.ALT) !== 0 && p.drawT <= 0 && p.reloadT <= 0 && (w.holdScope || p.next < w.interval - 0.2) && p.ground;
+    p.scope = clamp(p.scope + (want ? DT / (w.scopeIn ?? SCOPE.time) : -DT / 0.08), 0, 1);
   } else p.scope = 0;
 
   // Reload

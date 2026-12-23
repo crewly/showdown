@@ -7,6 +7,7 @@ import type { Brush, World } from './world.ts';
 export const CELL = 16, LAYERS = 3;
 const TIGHT = 1, WIDE = 2; // a standing player fits / fits with room to spare
 const WIDE_HALF = 21;
+const SHIFT = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export class Nav {
   nx: number; nz: number; ox: number; oz: number; count: number;
@@ -64,6 +65,9 @@ export class Nav {
     for (const y of ys) {
       if (k >= LAYERS) break;
       if (near.some((b) => inside(b, x, y + 0.1, z, H, HULL.stand))) continue;
+      // A gap exactly as wide as a player does not count: a slightly wider body must fit after shifting a little
+      const tall = near.filter((b) => !b.ramp && b.maxY > y + HULL.step), fits = (dx: number, dz: number) => !tall.some((b) => inside(b, x + dx, y + 0.1, z + dz, H + 1, HULL.stand));
+      if (tall.length && !fits(0, 0) && !SHIFT.some(([dx, dz]) => fits(dx, dz))) continue;
       const wide = !near.some((b) => inside(b, x, y + HULL.step, z, WIDE_HALF, HULL.stand - HULL.step));
       this.y[base + k] = y; this.ok[base + k] = wide ? TIGHT | WIDE : TIGHT; k++;
     }
