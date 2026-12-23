@@ -12,11 +12,12 @@ import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv } from './player.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
 import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
+import { fitted, STOCK_FITS, validFit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
   id: number; k: EntKind; o: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number;
-  t: number; st: number; gad?: GadgetId; ps?: PState; dmg?: number; bounces?: number; clock: number;
+  t: number; st: number; gad?: GadgetId; ps?: PState; dmg?: number; bounces?: number; maxBounces?: number; clock: number;
 }
 export interface Seat {
   id: number; name: string; char: CharId; load: Loadout; ps: PState; queue: Cmd[]; credit: number; ack: number; ev: Ev[];
@@ -36,7 +37,10 @@ export function validLoadout(l: unknown): Loadout | null {
   const a = l as Loadout;
   if (!a || !PRIMARIES.includes(a.primary) || !SIDEARMS.includes(a.side) || !Array.isArray(a.gad) || a.gad.length !== 2) return null;
   if (!a.gad.every((g) => typeof g === 'string' && Object.hasOwn(GADGETS, g)) || a.gad[0] === a.gad[1]) return null;
-  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]] };
+  if (a.fit !== undefined && (typeof a.fit !== 'object' || !a.fit)) return null;
+  const f = a.fit ?? STOCK_FITS, primary = validFit(a.primary, f.primary), side = validFit(a.side, f.side);
+  if (!primary || !side) return null;
+  return { primary: a.primary, side: a.side, gad: [a.gad[0], a.gad[1]], fit: { primary, side } };
 }
 
 export class Match {
@@ -54,7 +58,7 @@ export class Match {
     const id = this.seats.length;
     if (!CHAR_IDS.includes(char)) char = 'vex';
     const s: Seat = {
-      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
+      id, name: String(name).slice(0, 16) || 'Player', char, load, ps: newPlayer(char, load.primary, load.side, load.gad, load.fit), queue: [], credit: 0, ack: 0, ev: [], hist: [], score: 0, budget: 0,
       ready: false, again: false, online: true, brain, send, revealed: 0, jammed: 0, teleAt: 0, placeCredit: 5, spent: new Map(), stats: { shots: 0, hits: 0, damage: 0, heads: 0 },
     };
     this.seats.push(s);
@@ -153,13 +157,13 @@ export class Match {
 
   // ---------- rounds ----------
   private equip(s: Seat) {
-    const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
+    const old = s.ps, p = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
     p.x = old.x; p.y = old.y; p.z = old.z; p.vx = old.vx; p.vy = old.vy; p.vz = old.vz; p.yaw = old.yaw; p.pitch = old.pitch; p.prev = old.prev; p.ground = old.ground; p.ducked = old.ducked; p.duck = old.duck;
     s.ps = p;
   }
   private spawn(s: Seat) {
     const a = this.map.spawns[s.id];
-    s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
+    s.ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
     s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.hist = []; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
@@ -258,8 +262,8 @@ export class Match {
     const p = s.ps, w = weaponOf(p), rad = currentSpread(p);
     const eye = { x: p.x, y: eyeOf(p), z: p.z }, foe = this.seats[1 - s.id];
     if (w.id === 'ricochet') {
-      const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand()));
-      this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * DISC.speed, vy: d.y * DISC.speed, vz: d.z * DISC.speed, t: DISC.life, dmg: w.damage, bounces: 0 });
+      const d = shotDir(p, this.rand() * 6.283, rad * Math.sqrt(this.rand())), disc = w.disc ?? DISC;
+      this.spawnEnt({ k: 'disc', o: s.id, x: eye.x + d.x * 14, y: eye.y - 4 + d.y * 14, z: eye.z + d.z * 14, vx: d.x * disc.speed, vy: d.y * disc.speed, vz: d.z * disc.speed, t: DISC.life, dmg: w.damage, bounces: 0, maxBounces: disc.bounces });
       this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: [] });
     } else {
       const at = this.where(foe, c.v), rays: number[][] = [];
@@ -273,12 +277,12 @@ export class Match {
           dmg += r.dmg; head ||= r.part === 'head'; [hx, hy, hz] = r.ray; if (r.decoy) decoy = true;
         }
       }
-      this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: rays });
+      this.all({ k: 'shot', p: s.id, w: w.id, o: [eye.x, eye.y, eye.z].map(n2), r: rays, ...(w.quiet && { quiet: true }) });
       s.stats.shots++;
       if (decoy) s.ev.push({ k: 'hit', amt: 0, head: false, x: hx, y: hy, z: hz, kill: false, decoy: true });
       else if (dmg > 0) { s.stats.hits++; if (head) s.stats.heads++; this.damage(foe, s, dmg, w.id, head, hx, hy, hz); }
     }
-    this.noise(p.x, p.y, p.z, w.id === 'blade' ? 200 : 2500, s.id);
+    this.noise(p.x, p.y, p.z, w.id === 'blade' ? 200 : w.noise ?? 2500, s.id);
     applyKick(p, c.s);
   }
 
@@ -395,7 +399,7 @@ export class Match {
     return true;
   }
   private double(s: Seat, k: 'decoy' | 'double', life: number) {
-    const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad);
+    const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
     Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });
   }
@@ -493,7 +497,7 @@ export class Match {
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
         if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
-          const w = this.seats[e.o].load.primary; this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true }); foe.brain?.hear(p.x, p.y, p.z);
+          const { primary: w, fit } = this.seats[e.o].load, def = fitted(w, fit?.primary); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
       } else if (e.k === 'beacon') {
         if (e.t <= 0) this.spendBeacon(own);
@@ -534,7 +538,7 @@ export class Match {
         if (o && b.mat === 'glass') { o.glass = true; this.syncObject(o); this.all({ k: 'glass', id: o.id }); left *= 1 - n.t; continue; }
         this.hurtObject(b.obj, 28);
       }
-      if (++e.bounces! > DISC.bounces) { e.t = 0; this.fx('pop', e.o, e.x, e.y, e.z); return; }
+      if (++e.bounces! > (e.maxBounces ?? DISC.bounces)) { e.t = 0; this.fx('pop', e.o, e.x, e.y, e.z); return; }
       const k = 2 * (e.vx * n.x + e.vy * n.y + e.vz * n.z);
       e.vx -= n.x * k; e.vy -= n.y * k; e.vz -= n.z * k; e.x += n.x * 0.1; e.y += n.y * 0.1; e.z += n.z * 0.1;
       e.st = e.bounces!; left *= 1 - n.t; this.fx('bounce', e.o, e.x, e.y, e.z);
@@ -588,7 +592,7 @@ export class Match {
     const f = this.foe(s);
     if (!f) return null;
     const p = f.ps;
-    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: this.tick < f.revealed, hp: p.alive ? 1 : 0 };
+    return { x: n2(p.x), y: n2(p.y), z: n2(p.z), vx: n2(p.vx), vy: n2(p.vy), vz: n2(p.vz), yaw: n2(p.yaw), pitch: n2(p.pitch), duck: n2(p.duck), ground: p.ground, weapon: p.weapons[p.slot], fit: p.fits[p.slot], slide: p.slideT > 0, alive: p.alive, scope: n2(p.scope), reload: p.reloadT > 0, revealed: this.tick < f.revealed, hp: p.alive ? 1 : 0 };
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;

@@ -9,7 +9,8 @@ import { CELL } from './nav.ts';
 import { OBJECTS, type ObjKind } from './objects.ts';
 import { B, currentSpread, eyeOf, weaponOf, type Cmd } from './player.ts';
 import type { Loadout } from './protocol.ts';
-import type { WeaponId } from './weapons.ts';
+import { DISC, type WeaponId } from './weapons.ts';
+import { FITS, STOCK, type Fit } from './attachments.ts';
 
 export interface Skill {
   name: string; text: string;
@@ -86,8 +87,14 @@ export class Bot implements Brain {
     const take = (): GadgetId => { let t = 0; for (const g of gads) t += weight[g]; let x = this.rand() * t; for (const g of gads) if ((x -= weight[g]) <= 0) { gads.splice(gads.indexOf(g), 1); return g; } return gads.pop()!; };
     const primary = pool[Math.floor(this.rand() * pool.length)];
     const side: WeaponId = primary === 'longrifle' ? (this.rand() < 0.6 ? 'autopistol' : 'pistol') : primary === 'shotgun' ? (this.rand() < 0.6 ? 'revolver' : 'pistol') : (['revolver', 'pistol', 'autopistol'] as WeaponId[])[Math.floor(this.rand() * 3)];
-    const l: Loadout = { primary, side, gad: [take(), take()] };
+    const l: Loadout = { primary, side, gad: [take(), take()], fit: { primary: this.pickFit(primary), side: this.pickFit(side) } };
     m.message(me, { t: 'load', l });
+  }
+
+  /** Any part that fits. Sights go mostly on weapons it stands still to shoot, since it only aims at range. */
+  private pickFit(id: WeaponId): Fit {
+    const f = FITS[id], any = <V>(a: V[]) => a[Math.floor(this.rand() * a.length)];
+    return [this.rand() < (STYLE[id].still ? 0.7 : 0.2) ? any(f.optics) : STOCK[0], any(f.barrels)];
   }
 
   // ---------- building ----------
@@ -286,7 +293,7 @@ export class Bot implements Brain {
     const seen = this.track[0];
     if (this.visible && seen) {
       // Works from what it saw a moment ago, carried forward by the speed it saw
-      const lead = sk.react * (0.55 + 0.4 * sk.sense), flight = w.id === 'ricochet' ? dist / 1150 : 0;
+      const lead = sk.react * (0.55 + 0.4 * sk.sense), flight = w.id === 'ricochet' ? dist / (w.disc ?? DISC).speed : 0;
       const tx = seen.x + seen.vx * (lead + flight), tz = seen.z + seen.vz * (lead + flight);
       const headish = w.id === 'revolver' || w.id === 'carbine' || w.id === 'pistol' ? this.aimHead : w.id === 'longrifle' ? this.aimHead && sk.sense > 0.9 : false;
       const ty = seen.y + (headish ? 64 - 19 * seen.duck : 44 - 16 * seen.duck);
@@ -296,7 +303,8 @@ export class Bot implements Brain {
       const spreadR = Math.tan(currentSpread(p)) * dist, size = headish ? 9 : 13;
       shoot = onTarget < size * (w.pellets > 1 ? 2.2 : 1.5) && (w.pellets > 1 ? dist < 420 : spreadR < size * (w.auto ? 3 : 1.8) || dist < 140);
       if (w.id === 'blade') shoot = dist < 78;
-      if (w.zoom) { if (dist > 200) b |= B.ALT; shoot = shoot && (p.scope >= 1 || dist < 90); }
+      if (w.zoom && w.id !== 'longrifle') { if (dist > (st.still ? 380 : 520)) b |= B.ALT; }
+      else if (w.zoom) { if (dist > 200) b |= B.ALT; shoot = shoot && (p.scope >= 1 || dist < 90); }
     } else if (k && fresh < 5 && (fresh < 2.5 || dist < 500)) {
       this.look(yawTo(k.x - p.x, k.z - p.z), pitchTo(k.x - p.x, k.y + 56 - eye.y, k.z - p.z), 0.75);
       if (w.zoom && this.mood === 'hold') b |= B.ALT;
