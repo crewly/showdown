@@ -62,6 +62,7 @@ export interface Gun { root: T.Group; muzzle: T.Object3D; parts: Record<string, 
   mount: [number, number]; // height and z of the surface a sight sits on
   bore: { y: number; z: number; r: number; end: number }; // where the barrel leaves the body, how thick it is and where it ends
   aim?: [number, number, number]; // the point to look through, when a sight is fitted
+  eye?: number; // how far in front of the eye that point is held while aiming
 }
 
 /**

@@ -17,6 +17,13 @@ export function drawCross(g: CanvasRenderingContext2D, c: Cross, cx: number, cy:
   if (c.dot > 0) { const d = Math.max(1, Math.round(c.dot * zoom)), k = Math.floor(d / 2); rs.push([x - k, y - k, d, d]); }
   g.globalAlpha = c.opacity; if (o > 0) { g.fillStyle = 'rgba(0,0,0,.85)'; for (const r of rs) g.fillRect(r[0] - o, r[1] - o, r[2] + 2 * o, r[3] + 2 * o); } g.fillStyle = c.color; for (const r of rs) g.fillRect(r[0], r[1], r[2], r[3]); g.globalAlpha = 1;
 }
+/** The red dot of a fitted sight: round, soft at the rim, and sized to the screen so it covers the same small part of a rival on a phone and a monitor. */
+export function drawDot(g: CanvasRenderingContext2D, cx: number, cy: number, screenH: number, zoom = 1) {
+  const r = Math.max(0.9, screenH * 0.0026) * zoom, halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 2);
+  halo.addColorStop(0, 'rgba(255,50,30,.45)'); halo.addColorStop(1, 'rgba(255,50,30,0)'); g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, r * 2, 0, 7); g.fill();
+  g.fillStyle = '#ff3322'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+  g.fillStyle = '#ffe1d6'; g.beginPath(); g.arc(cx, cy, r * 0.45, 0, 7); g.fill(); // a bright center, so it shows on red things too
+}
 /** A short text people can swap. */
 export const crossCode = (c: Cross) => ['SD1', c.color.slice(1), Math.round(c.opacity * 100), c.outline, c.len, c.thick, c.gap, c.dot, +c.tee, +c.move, +c.fire].join('-');
 export function crossFrom(s: string): Cross | null {

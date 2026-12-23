@@ -104,7 +104,7 @@ export class ViewModel {
     if (g.off) off.position.set(g.off[0] + ox, g.off[1] + oy, g.off[2] + oz);
     if (s.weapon === 'blade') { this.slash = Math.min(1, this.slash + dt / 0.3); const k = Math.sin(this.slash * Math.PI), d = this.slashDir; ry += k * 1.2 * d; rz += k * 0.9 * d; x -= k * 6 * (d > 0 ? 1 : 0.4); z -= k * 6; y += k * 2.2; rx += 0.5 - k * 0.7; }
     // Aiming brings the fitted sight onto the center line. The kick stays, but small, so the sight never hides the target
-    if (s.aim > 0 && g.aim) { const k = ease(s.aim), m = (a: number, b: number) => a + (b - a) * k; x = m(x, -g.aim[0]); y = m(y, -g.aim[1]); z = m(z, -11 - g.aim[2] + this.kz * 0.3); rx = m(rx, this.kr * 0.08); ry = m(ry, 0); rz = m(rz, 0); }
+    if (s.aim > 0 && g.aim) { const k = ease(s.aim), m = (a: number, b: number) => a + (b - a) * k; x = m(x, -g.aim[0]); y = m(y, -g.aim[1]); z = m(z, -(g.eye ?? 11) - g.aim[2] + this.kz * 0.3); rx = m(rx, this.kr * 0.08); ry = m(ry, 0); rz = m(rz, 0); }
     this.rig.position.set(x * s.side, y, z); this.rig.rotation.set(rx, ry, rz);
     // The free hand leaves the weapon for its motions. They are set in front of the camera, so they look the same with every weapon
     const steady = Math.max(this.brace, this.climb) * (1 - busy), up = this.climb / Math.max(0.01, this.climb + this.brace), take = Math.max(busy, steady); off.visible = !!g.off || take > 0.02; off.quaternion.identity(); this.arms[1].quaternion.identity(); this.arms[1].position.set(0, 0, 0); if (!g.off) off.position.set(-9, -7, 3);
