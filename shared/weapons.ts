@@ -65,8 +65,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: r(0.55, 0.05, 0.85, 0.1, 1.15, -0.1, 1.2, -0.15, 1.05, 0.3, 0.8, 0.6, 0.45, 0.8, 0.3, 0.7, 0.3, -0.5, 0.25, -0.95, 0.25, -1.0, 0.25, -0.8, 0.25, -0.4, 0.25, 0.8, 0.25, 0.9, 0.25, 0.5), recoilJitter: 0.07, recoilReturn: 5, near: 1200, far: 2000, farMul: 0.8, pen: 1.4, objMul: 1, range: 4000,
   },
   longrifle: {
-    id: 'longrifle', name: 'Longbow', kind: 'Precision rifle', slot: 0, blurb: 'One clean shot through a gap or a crate. Loads round by round.',
-    damage: 95, head: 2.5, leg: 0.75, pellets: 1, interval: 1.25, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
+    id: 'longrifle', name: 'Longbow', kind: 'Precision rifle', slot: 0, blurb: 'One body shot kills, even from far away. Slow bolt, and it loads round by round.',
+    damage: 100, head: 2.5, leg: 0.75, pellets: 1, interval: 1.25, auto: false, mag: 5, reserve: 15, reload: 0.55, shellReload: true, draw: 0.75, speed: 0.82,
     spread: 4.5, moveSpread: 7, airSpread: 12, duckMul: 0.8, bloom: 0, bloomMax: 0, bloomDecay: 5,
     recoil: r(5, 0.3), recoilJitter: 0.3, recoilReturn: 4, near: 4000, far: 5000, farMul: 1, pen: 2.2, objMul: 1.5, zoom: 3.2, scopedSpread: 0.03, sight: 'tube', range: 5000,
   },

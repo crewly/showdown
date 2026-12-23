@@ -37,14 +37,14 @@ export class Game {
   private msg(m: ServerMsg) {
     switch (m.t) {
       case 'full': this.setup(m); break;
-      case 'seats': this.seats = m.seats; this.round = m.round; this.hud.seats(this); break;
+      case 'seats': this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.hud.seats(this); break;
       case 'pong': this.ping = performance.now() - m.c; break;
       case 'err': this.hud.fail(m.why); break;
       case 's': this.onSnap(m); break;
     }
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
-    Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
+    Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
     this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low');
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
   }
@@ -81,7 +81,7 @@ export class Game {
       case 'step': this.snd.step(e, e.vol, e.y > 60 && this.map.id === 'overpass'); if (e.ripple) fx.ring(e.x, e.y, e.z, 34, TEAM.foe, 0.7, true); break;
       case 'land': case 'jump': case 'slide': case 'dash': this.snd.play(e.k, e, e.vol); break;
       case 'reload': this.snd.play('out', e, 0.8); break;
-      case 'obj': this.addObj(e.o); this.snd.play('place', e.o, 0.8); fx.ring(e.o.x, e.o.y, e.o.z, 70, e.o.owner === this.you ? TEAM.me : TEAM.foe, 0.4); break;
+      case 'obj': this.addObj(e.o); this.snd.play('place', e.o, 0.8); if (e.o.owner === this.you) this.snd.done('place'); fx.ring(e.o.x, e.o.y, e.o.z, 70, e.o.owner === this.you ? TEAM.me : TEAM.foe, 0.4); break;
       case 'objx': { const o = this.objects.get(e.id); if (o && e.broke) { const d = OBJECTS[o.kind]; fx.debris(o.x, o.y, o.z, d.w * 0.7, d.h, new T.MeshStandardMaterial({ color: d.mat === 'wood' ? 0xc99455 : d.mat === 'metal' ? 0x8fa3a8 : 0xd9d6cd, roughness: 0.8 }), this.quality === 'low' ? 7 : 16); this.snd.play('break', o); } this.dropObj(e.id); break; }
       case 'objh': { const o = this.objects.get(e.id); if (o) o.hp = e.hp; break; }
       case 'glass': { const o = this.objects.get(e.id); if (o) { this.addObj({ ...o, glass: true }); this.snd.play('glass', o); for (let i = 0; i < 34; i++) fx.part(o.x + (Math.random() - 0.5) * 60, o.y + 40 + Math.random() * 44, o.z + (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 160, 40, (Math.random() - 0.5) * 160, 0.8, 3.5, 0xd3f3f3, 700); } break; }
@@ -107,7 +107,7 @@ export class Game {
     const c: Cmd = { s: ++this.seq, b: bits, y: inp.yaw, p: inp.pitch, v: this.rk, w: inp.slot }; inp.slot = -1; this.prev = clonePlayer(this.me); const o = newOut(), p = this.me, was = p.slot;
     if (this.phase === 'live' && p.ammo[p.slot] === 0 && p.reserve[p.slot] === 0 && c.w < 0 && p.slot < 2) c.w = p.slot === 0 && p.ammo[1] + p.reserve[1] > 0 ? 1 : 2;
     stepPlayer(p, c, this.env(), o); for (let i = 0; i < o.shots; i++) this.localShot(c.s);
-    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
+    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone) s.done('reload'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
     const w = weaponOf(p); if (o.reloadStart) { this.reloadStage = 1; if (w.id === 'longrifle') s.play('boltOpen'); else if (!w.shellReload) s.play(w.id === 'revolver' ? 'casings' : w.id === 'ricochet' ? 'hinge' : w.id === 'smg' ? 'boltOpen' : 'out'); } if (p.reloadT <= 0) this.reloadStage = 0; else if (!w.shellReload) { const t = 1 - p.reloadT / w.reload; if (this.reloadStage === 1 && t > 0.58) { this.reloadStage = 2; s.play(w.id === 'ricochet' ? 'round' : 'in'); } if (this.reloadStage === 2 && t > 0.8) { this.reloadStage = 3; s.play(w.id === 'revolver' ? 'spin' : w.id === 'ricochet' ? 'snap' : w.id === 'smg' ? 'slap' : 'rack'); } }
     this.pend.push(c); if (this.pend.length > 128) this.pend.shift(); this.link.send({ t: 'c', c: [c] }); this.link.step?.();
   }
@@ -132,6 +132,9 @@ export class Game {
     if (build && r.ok) { if (mine.budget < OBJECTS[kind].cost) why = 'Not enough budget'; else if (this.count() >= mine.cap) why = `Limit of ${mine.cap} objects reached`; }
     this.ghostOk = !why; this.ghostWhy = why; this.stage.showGhost(r.ok ? r.obj : { id: 0, kind, owner: 0, x: Math.round(a.x / 4) * 4, y: r.y || (a.y > 60 ? a.y : 0), z: Math.round(a.z / 4) * 4, rot: a.rot, hp: 1, max: 1, glass: false, until: 0, phase: 0 }, !why);
   }
+  /** Rounds still to play before the next build phase, after the current one. Null when no more building comes. */
+  buildIn(): number | null { return this.ot ? null : RULES.buildEvery - 1 - ((this.round - 1) % RULES.buildEvery); }
+  ot = false;
   count() { let n = 0; for (const o of this.objects.values()) if (o.owner === this.you && !o.until) n++; return n; }
   place() { if (this.phase !== 'build' || !this.item) return; const a = this.ghostSpot(this.item); this.link.send({ t: 'place', ...a }); }
   remove() { if (this.phase !== 'build') return; const d = dirFrom(this.input.yaw, this.input.pitch), y = eyeOf(this.me), t = this.world.trace(this.me.x, y, this.me.z, this.me.x + d.x * 600, y + d.y * 600, this.me.z + d.z * 600, 0, 0, newTrace()), o = t.brush?.obj ? this.objects.get(t.brush.obj) : undefined; if (o && o.owner === this.you) { this.link.send({ t: 'sell', id: o.id }); this.snd.play('pop'); } else this.hud.toast('Aim at one of your own objects to remove it'); }

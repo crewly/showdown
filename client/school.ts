@@ -39,7 +39,10 @@ export interface Desk { ui: HTMLElement; s: Settings; input: Input; snd: Sound; 
 interface Tip { say: string; touch?: string; when(g: Game): boolean; done(g: Game): boolean; time?: number }
 const live = (g: Game) => g.phase === 'live' && g.me.alive;
 const TIPS: Tip[] = [
-  { say: 'Put a piece or two where you want cover. Then press {ready} to start.', when: (g) => g.phase === 'build', done: (g) => g.phase !== 'build', time: 99 },
+  { say: 'Put a piece or two where you want cover. Then press {ready} to start.', when: (g) => g.phase === 'build' && g.round === 1, done: (g) => g.phase !== 'build', time: 99 },
+  { say: `What you built is still standing. You build again before round ${RULES.buildEvery + 1}.`, when: (g) => live(g) && g.round === 2, done: () => false, time: 6 },
+  { say: 'Time to build again. Mend what was broken, or try another spot.', when: (g) => g.phase === 'build' && g.round > 1 && !g.ot, done: (g) => g.phase !== 'build', time: 99 },
+  { say: 'One round decides it. Everything built is gone, so place new cover.', when: (g) => g.phase === 'build' && g.ot, done: (g) => g.phase !== 'build', time: 99 },
   { say: 'Find your rival. Sprinting is fast but loud, so walk when you get close.', when: live, done: () => false, time: 6 },
   { say: 'You were hit. The red arc points at whoever did it.', when: (g) => live(g) && g.me.hp < 100, done: () => false, time: 5 },
   { say: 'Running low. Reload with {reload} behind cover, or switch with {w2}.', when: (g) => live(g) && weaponOf(g.me).mag > 3 && g.me.ammo[g.me.slot] <= weaponOf(g.me).mag * 0.3, done: (g) => g.me.reloadT > 0, time: 6 },
@@ -155,8 +158,8 @@ export class School {
     this.pattern(g, l.id === 'recoil');
   }
   private coach(g: Game, dt: number) {
-    if (!g.me || !g.ready) return; this.tipT += dt; if (this.tip && (this.tip.done(g) || this.tipT > (this.tip.time ?? 6) || (this.tip !== TIPS[0] && !live(g)))) this.tip = null;
-    if (!this.tip) { const n = this.tips.find((t) => t.when(g)); if (n) { this.tip = n; this.tipT = 0; this.tips = this.tips.filter((t) => t !== n); } }
+    if (!g.me || !g.ready) return; this.tipT += dt; if (this.tip && (this.tip.done(g) || this.tipT > (this.tip.time ?? 6) || (this.tip.time !== 99 && !live(g)))) this.tip = null;
+    if (!this.tip && !this.d.hud.busy) { const n = this.tips.find((t) => t.when(g)); if (n) { this.tip = n; this.tipT = 0; this.tips = this.tips.filter((t) => t !== n); } }
     if (this.tip) this.show(this.tip.say, {}); else if (this.key) { this.key = ''; this.panel.classList.add('hide'); this.pulse([]); }
   }
   /** A gold beam in the world, and a label at the edge of the screen when it is out of view. */
