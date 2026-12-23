@@ -196,7 +196,7 @@ export class Bot implements Brain {
       return (sees ? d : 3000 + d * 0.3 + (m.tick < f.revealed ? -800 : 0)) - (f === cur ? 220 : 0);
     };
     let best = cur, bs = Infinity; for (const f of all) if (f.ps.alive) { const s = rate(f); if (s < bs) { bs = s; best = f; } }
-    if (best && best !== this.foe) { if (this.foe && !this.foe.ps.alive) { this.known = null; this.setMood('hunt', this.r(2, 5)); } this.foe = best; this.track = []; this.visible = false; this.headOnly = this.covered = false; }
+    if (best && best !== this.foe) { if (this.foe && !this.foe.ps.alive) { this.known = null; this.heard = false; this.setMood('hunt', this.r(2, 5)); } this.foe = best; this.track = []; this.visible = false; this.headOnly = this.covered = false; }
     return best ?? only;
   }
   private sense(m: Match, me: Seat, foe: Seat) {
@@ -342,19 +342,19 @@ export class Bot implements Brain {
       if (this.mood !== 'cover' && this.mood !== 'fight') this.setMood('fight', 9);
       if (this.mood === 'fight' && (losing || (empty && dist > 260)) && this.rand() < sk.sense * 0.05) { const c = this.findCover(m, me, { x: k!.x, y: k!.y + 60, z: k!.z }, 320); if (c >= 0) { this.setMood('cover', 2.2); this.goal = c; } }
     } else if (this.mood === 'fight' && fresh > 0.5) {
-      if ((low || p.ammo[p.slot] < w.mag * 0.4) && this.rand() < sk.sense) { const c = this.findCover(m, me, { x: k!.x, y: k!.y + 60, z: k!.z }, 280); this.setMood('cover', 2); this.goal = c; }
+      if (k && (low || p.ammo[p.slot] < w.mag * 0.4) && this.rand() < sk.sense) { const c = this.findCover(m, me, { x: k.x, y: k.y + 60, z: k.z }, 280); this.setMood('cover', 2); this.goal = c; }
       else if (this.rand() < 0.4 * sk.sense) this.setMood('hold', this.r(1, 2.4)); else this.setMood('hunt', 6);
     }
     // Two in the zone are enough. The others keep watch around it, unless time is nearly up
     const held = m.sizes[me.team] > 2 && m.left > 8 && m.seats.filter((s) => s !== me && s.team === me.team && m.inZone(s.ps)).length >= 2;
     if (!this.visible && m.zoneOpen && !held && this.mood !== 'zone' && this.mood !== 'cover' && (urgent || this.moodT <= 0)) this.setMood('zone', 6);
     // A new sound: listen and hold an angle, go around, or push
-    if (this.heard) {
+    if (this.heard && k) {
       this.heard = false;
       if (!this.visible && !m.zoneOpen && this.mood !== 'cover' && dist > 260) {
         const roll = this.rand();
         if (roll < 0.55 * sk.sense) this.setMood('hold', this.r(2, 5.5));
-        else if (roll < 0.85 * sk.sense) { this.avoid = { x: k!.x, z: k!.z, t: this.now + 6 }; this.setMood('hunt', 7); }
+        else if (roll < 0.85 * sk.sense) { this.avoid = { x: k.x, z: k.z, t: this.now + 6 }; this.setMood('hunt', 7); }
         else this.setMood('hunt', 6);
       }
     }
