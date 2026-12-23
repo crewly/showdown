@@ -69,17 +69,18 @@ export class Bot implements Brain {
   phase(m: Match, me: Seat) {
     this.path = []; this.goal = -1; this.track = []; this.visible = false; this.known = null; this.saw = 0; this.post = -1; this.heard = false; this.avoid = null; this.burst = this.rest = 0; this.moodT = 0; this.lastHp = 100; this.held = 0; this.slotWish = 0; this.losCache.clear();
     if (m.phase === 'build') {
-      if (this.lastScore === me.score && m.round > 1) this.lostRounds++; else this.lostRounds = 0;
-      this.lastScore = me.score;
       this.yaw = me.ps.yaw; this.pitch = 0; this.mood = 'build';
-      this.pickLoadout(m, me); this.planBuild(m, me);
+      if (m.round === 1) { this.lostRounds = 0; this.lastScore = 0; this.pickLoadout(m, me); }
+      this.planBuild(m, me);
     }
+    // Choose for the next round as this one ends, since not every round has a build phase
+    if (m.phase === 'over') { if (this.lastScore === me.score) this.lostRounds++; else this.lostRounds = 0; this.lastScore = me.score; this.pickLoadout(m, me); }
     if (m.phase === 'count') { this.yaw = me.ps.yaw; for (let i = 0; i < 16; i++) this.lane[i] = this.rand() * 1.4 * this.skill.sense; this.styleBias = this.r(-0.3, 0.3); this.opening = this.rand(); this.mood = 'hunt'; this.moodT = 60; }
   }
 
   /** Keeps what works, changes plans after losing. Regular and up also answer the rival's weapon. */
   private pickLoadout(m: Match, me: Seat) {
-    if (m.round > 1 && this.lostRounds === 0 && this.rand() < 0.75) return;
+    if (m.phase === 'over' && this.lostRounds === 0 && this.rand() < 0.75) return;
     const byChar: Record<string, WeaponId[]> = { vex: ['shotgun', 'smg'], mason: ['ricochet', 'carbine', 'shotgun'], iris: ['longrifle', 'carbine'], haze: ['smg', 'carbine'], wisp: ['smg', 'shotgun', 'ricochet'] };
     const pool: WeaponId[] = [...byChar[me.char], 'carbine', 'smg'];
     const foe = m.foe(me)?.load.primary;

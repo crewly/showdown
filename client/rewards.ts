@@ -1,4 +1,5 @@
-// Sounds that tell the player something went right. PLACEHOLDERS: the final set is being picked separately.
+// Sounds that tell the player something went right. Body hits, headshots, kills and wins now come from client/sounds,
+// so their entries here only play while those load. The others are still in use.
 // To swap a sound, replace its entry. Each one gets the start time and a small synth, plays in the
 // centre of the mix, and skips the compressor that gunshots go through, so it is never pushed down.
 export interface Synth {

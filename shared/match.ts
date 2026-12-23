@@ -12,8 +12,8 @@ import { checkPlacement, type PlaceCtx } from './placement.ts';
 import { applyKick, B, currentSpread, eyeOf, hullH, newOut, newPlayer, shotDir, stepPlayer, weaponOf, type Cmd, type Field, type PState, type StepEnv, ultOn } from './player.ts';
 import { actOf, heldAct, MOTION_TIME, motionOf, type ActId, type Out } from './motions.ts';
 import type { ClientMsg, EntKind, EntNet, Ev, Loadout, Phase, Rival, SeatInfo, ServerMsg } from './protocol.ts';
-import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef } from './weapons.ts';
-import { fitted, STOCK_FITS, validFit } from './attachments.ts';
+import { DISC, falloff, PRIMARIES, SIDEARMS, WEAPONS, type WeaponDef, type WeaponId } from './weapons.ts';
+import { fitted, STOCK_FITS, validFit, type Fit } from './attachments.ts';
 import { bulletFilter, newTrace, World, type Brush } from './world.ts';
 
 export interface Ent {
@@ -67,12 +67,13 @@ export class Match {
     this.spawn(s);
     return s;
   }
-  begin() { this.round = 0; this.loser = -1; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.startBuild(-1); }
+  begin() { this.round = 0; this.overtime = false; for (const s of this.seats) { s.score = 0; s.ult = 0; s.again = false; s.stats = { shots: 0, hits: 0, damage: 0, heads: 0 }; } this.clearAll(); this.nextRound(); }
   info(): SeatInfo[] { return this.seats.map((s) => ({ name: s.name, char: s.char, bot: !!s.brain, score: s.score, budget: s.budget, ready: s.ready, online: s.online, again: s.again, cap: this.cap(s), touch: s.touch })); }
   /** How many placed objects this player may keep. */
-  cap(s: Seat) { return RULES.maxObjects + (s.id === this.loser ? 1 : 0); }
-  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
-  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round }); }
+  cap(s: Seat) { return RULES.maxObjects + (this.behind(s) ? 1 : 0); }
+  private behind(s: Seat) { const f = this.foe(s); return !!f && s.score < f.score; }
+  sendFull(s: Seat) { s.ev = []; s.send({ t: 'full', you: s.id, map: this.map.id, rounds: this.opts.rounds, round: this.round, ot: this.overtime, objects: [...this.objects.values()], move: { ...MOVE }, seats: this.info(), code: this.opts.code ?? '', snapEvery: this.opts.snapEvery ?? 1 }); }
+  seatsChanged() { for (const s of this.seats) s.send({ t: 'seats', seats: this.info(), round: this.round, ot: this.overtime }); }
   foe(s: Seat): Seat | undefined { return this.seats[1 - s.id]; }
 
   // ---------- messages ----------
@@ -91,7 +92,7 @@ export class Match {
       case 'sell': this.sell(s, m.id); return;
       case 'load': {
         const l = validLoadout(m.l);
-        if (l) { s.load = l; if (this.phase === 'build') this.equip(s); }
+        if (l) { s.load = l; if (this.phase === 'build' || this.phase === 'count') this.equip(s); }
         return;
       }
       case 'ready': if (this.phase === 'build') { s.ready = !s.ready; this.seatsChanged(); if (this.seats.length === 2 && this.seats.every((a) => a.ready)) this.left = Math.min(this.left, 0.5); } return;
@@ -172,15 +173,28 @@ export class Match {
     s.ps.x = a.x; s.ps.y = 0.05; s.ps.z = a.z; s.ps.yaw = a.yaw; s.ps.ult = s.ult; s.ultAt = 0; s.seen = 0; s.hist = []; s.act = null; s.revealed = s.jammed = s.teleAt = s.scan = 0;
   }
   private setPhase(p: Phase, left: number) { this.phase = p; this.left = left; this.all({ k: 'phasechange', ph: p }); for (const s of this.seats) s.brain?.phase(this, s); }
-  private startBuild(loser: number) {
-    this.round++; this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0; this.world.gateOn = true;
+  overtime = false; // tied one win short of the match. The arena starts empty again
+  /** Opens the next round: with a build phase when one is due, otherwise straight to the countdown. */
+  private nextRound() {
+    this.round++;
+    const last = this.need() - 1, fresh = !this.overtime && last > 0 && this.seats.every((s) => s.score === last);
+    if (fresh) { this.overtime = true; this.clearAll(); }
+    this.reset();
+    if (fresh || (!this.overtime && (this.round - 1) % RULES.buildEvery === 0)) this.startBuild(); else this.startLive();
+    this.seatsChanged();
+  }
+  private reset() {
+    this.ents = []; this.zone = [0, 0]; this.zoneOpen = false; this.over = 0;
     for (const o of [...this.objects.values()]) if (o.until) this.removeObject(o.id, false); else if (o.phase) { o.phase = 0; this.syncObject(o); this.all({ k: 'phase', id: o.id, on: false }); }
+    for (const s of this.seats) { s.ready = false; s.spent.clear(); s.placeCredit = 5; }
+  }
+  private startBuild() {
+    this.world.gateOn = true;
     for (const s of this.seats) {
-      s.ready = false; s.spent.clear(); s.placeCredit = 5;
-      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (s.id === loser ? RULES.loserBonus : 0);
+      s.budget = Math.round(RULES.budget * (CHARACTERS[s.char].mods.budget ?? 1)) + (this.behind(s) ? RULES.behindBonus : 0);
       this.spawn(s);
     }
-    this.setPhase('build', RULES.buildTime); this.seatsChanged();
+    this.setPhase('build', RULES.buildTime);
   }
   private startLive() {
     this.world.gateOn = false;
@@ -194,9 +208,7 @@ export class Match {
     this.history.push({ win, why, time: RULES.roundTime - this.left + this.over });
     this.all({ k: 'round', win, why });
     this.setPhase('over', RULES.roundEndTime); this.seatsChanged();
-    this.loser = win < 0 ? -1 : 1 - win;
   }
-  private loser = -1;
   forfeit(s: Seat) { const w = 1 - s.id; if (this.phase === 'done' || !this.seats[w]) return; this.all({ k: 'round', win: w, why: `${s.name} left` }); this.seats[w].score = this.need(); this.setPhase('done', 0); this.seatsChanged(); }
   need() { return Math.ceil(this.opts.rounds / 2); }
 
@@ -209,7 +221,7 @@ export class Match {
     else if (this.phase === 'count' && this.left <= 0) this.setPhase('live', RULES.roundTime);
     else if (this.phase === 'over' && this.left <= 0) {
       if (this.seats.some((s) => s.score >= this.need())) { this.setPhase('done', 0); this.seatsChanged(); this.opts.onDone?.(this.seats[0].score > this.seats[1].score ? 0 : 1); }
-      else this.startBuild(this.loser);
+      else this.nextRound();
     }
     this.fields = [];
     for (const e of this.ents) if (e.k === 'gravity' || e.k === 'pad') this.fields.push({ k: e.k, x: e.x, y: e.y, z: e.z, yaw: e.yaw });
@@ -414,9 +426,12 @@ export class Match {
     this.addObject(r.obj); this.fx('plant', s.id, r.obj.x, r.obj.y, r.obj.z);
     return true;
   }
+  /** The gun a copy is seen with. Copies never hold the blade. */
+  private shown(p: PState): [WeaponId, Fit] { const i = p.slot === 2 ? 0 : p.slot; return [p.weapons[i], p.fits[i]]; }
   private double(s: Seat, k: 'decoy' | 'double', life: number) {
     const ps = newPlayer(s.char, s.load.primary, s.load.side, s.load.gad, s.load.fit);
-    Object.assign(ps, { x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
+    // The guns in hand, since the loadout may already hold the choice for the next round
+    Object.assign(ps, { weapons: [...s.ps.weapons], fits: [...s.ps.fits], x: s.ps.x, y: s.ps.y, z: s.ps.z, vx: s.ps.vx, vy: s.ps.vy, vz: s.ps.vz, yaw: s.ps.yaw, slot: s.ps.slot, ducked: s.ps.ducked, duck: s.ps.duck });
     this.spawnEnt({ k, o: s.id, x: ps.x, y: ps.y, z: ps.z, yaw: ps.yaw, t: life, ps });
   }
   private ability(s: Seat, eye: V3, d: V3) {
@@ -550,7 +565,7 @@ export class Match {
         e.x = p.x; e.y = p.y; e.z = p.z; e.yaw = p.yaw;
         if (out.stepped) { foe.ev.push({ k: 'step', p: e.o, x: p.x, y: p.y, z: p.z, vol: 0.8 }); if (dist3(foe.ps, p) < 700) foe.brain?.hear(p.x, p.y, p.z); }
         if (e.k === 'decoy' && e.clock > 1 && e.clock % 1.7 < 0.4 && Math.floor(e.clock * 9) !== Math.floor((e.clock - DT) * 9)) {
-          const { primary: w, fit } = this.seats[e.o].load, def = fitted(w, fit?.primary); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
+          const [w, fit] = this.shown(p), def = fitted(w, fit); this.all({ k: 'shot', p: e.o, w, o: [p.x, p.y + 60, p.z].map(n2), r: [], fake: true, ...(def.quiet && { quiet: true }) }); this.noise(p.x, p.y, p.z, def.noise ?? 2500, e.o);
         }
       } else if (e.k === 'beacon') {
         if (e.t <= 0) this.spendBeacon(own);
@@ -654,7 +669,7 @@ export class Match {
   }
   private flush() {
     if (this.tick % (this.opts.snapEvery ?? 1)) return;
-    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st]);
+    const en: EntNet[] = this.ents.map((e) => [e.id, e.k, e.o, n2(e.x), n2(e.y), n2(e.z), n2(e.yaw), n2(e.t), e.st, ...(e.ps ? this.shown(e.ps) : [])] as EntNet);
     for (const s of this.seats) {
       s.send({ t: 's', k: this.tick, a: s.ack, me: s.ps, op: this.rival(s), en, ev: s.ev, ph: this.phase, tl: n2(this.left), zp: [n2(this.zone[0]), n2(this.zone[1])], zo: this.zoneOpen, pr: (this.tick < s.scan! ? 1 : 0) | (this.tick < s.jammed ? 2 : 0) | (s.teleAt ? 4 : 0) });
       s.ev = [];

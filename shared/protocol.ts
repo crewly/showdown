@@ -13,7 +13,8 @@ export interface SeatInfo { name: string; char: CharId; bot: boolean; score: num
 
 export type EntKind = 'disc' | 'nade' | 'smoke' | 'breach' | 'sensor' | 'dart' | 'beacon' | 'gravity' | 'decoy' | 'double' | 'pad';
 /** id, kind, owner, x, y, z, yaw, seconds left, state */
-export type EntNet = [number, EntKind, number, number, number, number, number, number, number];
+/** The last two are only on copies of a player: the gun it holds and the parts on it. */
+export type EntNet = [number, EntKind, number, number, number, number, number, number, number, WeaponId?, Fit?];
 
 export interface Rival { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; duck: number; ground: boolean; weapon: WeaponId; fit: Fit; slide: boolean; alive: boolean; scope: number; reload: boolean; revealed: boolean; hp: number;
   act: [ActId, number] | null; // what the hands did last and how many seconds ago, while that still shows
@@ -34,8 +35,8 @@ export type Ev =
   | { k: 'round'; win: number; why: string } | { k: 'phasechange'; ph: Phase } | { k: 'zone' };
 
 export type ServerMsg =
-  | { t: 'full'; you: number; map: string; rounds: number; round: number; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
-  | { t: 'seats'; seats: SeatInfo[]; round: number }
+  | { t: 'full'; you: number; map: string; rounds: number; round: number; ot: boolean; objects: Placed[]; move: MoveConfig; seats: SeatInfo[]; code: string; snapEvery: number }
+  | { t: 'seats'; seats: SeatInfo[]; round: number; ot: boolean }
   | { t: 's'; k: number; a: number; me: PState; op: Rival | null; en: EntNet[]; ev: Ev[]; ph: Phase; tl: number; zp: [number, number]; zo: boolean; pr: number }
   | { t: 'pong'; c: number }
   | { t: 'err'; why: string };
