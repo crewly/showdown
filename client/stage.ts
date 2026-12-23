@@ -151,7 +151,7 @@ function makeEnt(e: EntNet, side: number): EntView {
   const tag = new T.Sprite(new T.SpriteMaterial({ map: tex('puff'), color: 0xff5a36, depthTest: false, transparent: true, opacity: 0.8 })); tag.scale.setScalar(26); tag.visible = false;
   let t = 0; const slide = (n: EntNet, dt: number, k = 30) => { const p = root.position, a = 1 - Math.exp(-dt * k); if (Math.hypot(n[3] - p.x, n[4] - p.y, n[5] - p.z) > 200) p.set(n[3], n[4], n[5]); else p.set(p.x + (n[3] - p.x) * a, p.y + (n[4] - p.y) * a, p.z + (n[5] - p.z) * a); };
   switch (e[1]) {
-    case 'disc': { m(new T.CylinderGeometry(5, 5, 1.6, 20), paint(0xffb24a, 0.4, 0, 1.2)); const h = m(new T.TorusGeometry(5.5, 0.8, 6, 20), glow); h.rotation.x = Math.PI / 2; return { root, update(n, dt) { slide(n, dt, 60); root.rotation.y += dt * 30; root.scale.setScalar(1 + n[8] * 0.12); } }; }
+    case 'disc': { const c = m(new T.CapsuleGeometry(3, 5, 6, 14), paint(0xffb24a, 0.4, 0, 1.2)); c.rotation.z = Math.PI / 2; const h = m(new T.TorusGeometry(3.6, 0.8, 6, 20), glow); h.rotation.y = Math.PI / 2; return { root, update(n, dt) { slide(n, dt, 60); root.rotation.y += dt * 30; root.scale.setScalar(1 + n[8] * 0.12); } }; }
     case 'smoke': {
       const mat = new T.ShaderMaterial({
         transparent: true, depthWrite: false, side: T.FrontSide, uniforms: { r: { value: 1 }, t: { value: 0 }, o: { value: 1 }, c: { value: new T.Vector3() }, cam: { value: new T.Vector3() }, col: { value: new T.Color(0xdcd6cc).lerp(new T.Color(col), 0.12) } },

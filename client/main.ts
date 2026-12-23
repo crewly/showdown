@@ -100,7 +100,7 @@ let shown = false;
 function results(g: Game) {
   if (shown) return; shown = true; setTimeout(() => {
     if (game !== g) return; const c = open(true), a = g.seats[g.you], b = g.seats[1 - g.you], won = a.score > b.score; const t = h('h2', '', won ? 'You win the match' : 'Match lost', c); t.style.color = won ? 'var(--teal)' : 'var(--coral)'; h('p', '', `${a.name} ${a.score}, ${b?.name ?? 'Rival'} ${b?.score ?? 0}`, c).style.fontSize = '22px'; if (g.link.local) { const m = (g.link as LocalLink).match, st = m.seats.map((q) => q.stats), T2 = h('table', 'res', '', c); const row = (...x: string[]) => { const tr = h('tr', '', '', T2); x.forEach((v, i) => h(i && T2.childElementCount > 1 ? 'td' : i ? 'th' : 'td', '', v, tr)); }; row('', 'You', 'Rival'); row('Damage', ...st.map((q) => String(q.damage))); row('Accuracy', ...st.map((q) => `${q.shots ? Math.round((100 * q.hits) / q.shots) : 0}%`)); row('Headshots', ...st.map((q) => String(q.heads))); }
-    const again = h('button', 'go', 'Rematch', c); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; shown = false; g.link.send({ t: 'again' }); }; h('button', 'go alt', 'Main menu', c).onclick = leave;
+    const again = h('button', 'go', 'Rematch', c); again.id = 'again'; again.onclick = () => { again.textContent = 'Waiting for your rival'; g.link.send({ t: 'again' }); }; h('button', 'go alt', 'Main menu', c).onclick = leave;
   }, 900);
 }
 
@@ -109,7 +109,7 @@ function begin(link: Link) { snd.start(); menu.classList.add('hide'); close(); s
 function wait(t: string) { const c = open(true); h('h2', '', t, c); if (game && !game.link.local) h('button', 'go alt', 'Cancel', c).onclick = leave; }
 hud.onWait = wait; hud.onFail = (t) => { const c = open(true); h('h2', '', 'Match ended', c); h('p', '', t, c); h('button', 'go', 'Main menu', c).onclick = leave; };
 hud.onBegin = () => { const g = game!; if (g.seats.length < 2) { const c = open(true); h('h2', '', 'Waiting for your rival', c); h('p', '', 'Send this link, or read out the code.', c); const u = `${location.origin}${location.pathname}?join=${g.code}`; h('div', 'txt', u, c); h('div', '', g.code, c).style.cssText = 'font:900 64px/1 var(--disp);color:var(--coral);letter-spacing:.06em'; const b = h('button', 'go', 'Copy link', c); b.onclick = () => navigator.clipboard?.writeText(u).then(() => { b.textContent = 'Copied'; }, () => {}); h('button', 'go alt', 'Cancel', c).onclick = leave; } else { shown = false; close(); input.active = true; if (!touch && !input.locked) input.lock(); } };
-hud.onDone = (g) => results(g); hud.onPause = pause; hud.onLoad = () => { if (game?.phase === 'build') loadout(); };
+hud.onBuild = () => { if (shown) { shown = false; resume(); } }; hud.onDone = (g) => results(g); hud.onPause = pause; hud.onLoad = () => { if (game?.phase === 'build') loadout(); };
 function leave() { game?.destroy(); game = null; hud.end(); input.active = false; input.unlock(); close(); menu.classList.remove('hide'); draw(); }
 input.onLockLost = () => { if (game && !sheet) pause(); };
 input.onAction = (a) => {
