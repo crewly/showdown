@@ -1,5 +1,6 @@
 // One match on screen: prediction, reconciliation, camera, and everything the referee's events set off.
 import * as T from 'three';
+import { applyMove } from '../shared/attachments.ts';
 import { CHARACTERS } from '../shared/characters.ts';
 import { DT, HULL, MOVE, RULES, TICK } from '../shared/config.ts';
 import { GADGETS } from '../shared/gadgets.ts';
@@ -10,7 +11,7 @@ import { clamp, dirFrom, lerp, wrap, yawTo, pitchTo } from '../shared/math.ts';
 import { Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, OBJECTS, ROT_STEPS, type ObjKind, type Placed } from '../shared/objects.ts';
 import { checkPlacement, type PlaceCtx } from '../shared/placement.ts';
-import { applyKick, B, clonePlayer, currentSpread, eyeOf, newOut, shotDir, stepPlayer, ultOn, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
+import { applyKick, B, clonePlayer, currentSpread, eyeOf, eyePos, newOut, shotDir, stepPlayer, ultOn, weaponOf, type Cmd, type Field, type PState, type StepEnv } from '../shared/player.ts';
 import type { EntNet, Ev, Phase, Rival, SeatInfo, ServerMsg } from '../shared/protocol.ts';
 import type { Worn } from '../shared/skins.ts';
 import { WEAPONS } from '../shared/weapons.ts';
@@ -33,7 +34,7 @@ export class Game {
   landed = 0; // hits on the rival this match, used for crate points
   you = 0; map!: MapDef; world!: World; nav!: Nav; stage!: Stage; fx!: Fx; vm!: ViewModel; seats: SeatInfo[] = []; round = 1; rounds = 7; code = ''; ready = false; phase: Phase = 'wait'; left = 0; snap: Snap | null = null; objects = new Map<number, Placed>();
   me!: PState; cam = new T.PerspectiveCamera(70, 1, 1.5, 9000); paused = false; item: ObjKind | null = null; rot = 0; ghostOk = false; ghostWhy = ''; fps = 60; ping = 0;
-  private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number; act: ActId | null; t: number }>(); private lastAct: { id: ActId; at: number } | null = null; private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
+  private prev!: PState; private pend: Cmd[] = []; private seq = 0; private acc = 0; private err = new T.Vector3(); private snaps: { k: number; op: Rival }[] = []; private rk = 0; private body: Body | null = null; private xray: Body | null = null; private doubles = new Map<number, { b: Body; x: number; y: number; z: number; yaw: number; sp: number; act: ActId | null; t: number }>(); private lastAct: { id: ActId; at: number } | null = null; private punch = 0; private shake = 0; private deadT = 0; private foeDead = 0; private fall = { x: 0, z: 0 }; private ghostT = 0; private roll = 0; private bob = 0; private stride = 0; private snapEvery = 1; private step = 0; private lastLeft = 0; private won = 0; private reloadStage = 0; private lastWhiz = 0; private bodyW = ''; private bodyChar = ''; private lastDry = 0; private sent = 0;
   constructor(private r: T.WebGLRenderer, public link: Link, private s: Settings, private input: Input, private snd: Sound, private hud: Hud, private quality: Quality, private env3: T.Texture | null) { link.onmsg = (m) => this.msg(m); link.onstate = (t) => hud.wait(t); snd.occluded = (p) => { if (!this.ready) return false; const c = this.cam.position; return this.world.trace(c.x, c.y, c.z, p.x, p.y + 30, p.z, 0, 0, newTrace()).t < 1; }; this.pinger = setInterval(() => { if (!link.local) link.send({ t: 'ping', c: performance.now() }); }, 2000); }
   private pinger: ReturnType<typeof setInterval>;
 
@@ -47,7 +48,7 @@ export class Game {
     }
   }
   private setup(m: Extract<ServerMsg, { t: 'full' }>) {
-    Object.assign(MOVE, m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
+    applyMove(m.move); this.you = m.you; this.seats = m.seats; this.round = m.round; this.ot = m.ot; this.rounds = m.rounds; this.code = m.code; this.snapEvery = m.snapEvery;
     this.map = MAPS[m.map](); this.world = worldFor(this.map); this.nav = new Nav(this.map, this.world); this.objects.clear(); this.stage = new Stage(this.map, this.quality, this.you, this.env3); this.fx = new Fx(this.stage.scene, this.quality === 'low'); this.lastAct = null;
     this.stage.handOf = (seat) => (seat === this.you ? (this.me?.alive && this.vm.ready ? this.vm.handWorld(this.cam, new T.Vector3()) : null) : this.body?.root.visible ? this.body.hand(new T.Vector3()) : null);
     this.vm = new ViewModel(CHARACTERS[m.seats[m.you].char].color, this.map.look.sun, this.map.look.sky, this.env3); this.vm.worn = m.seats[m.you].skins ?? {}; for (const o of m.objects) this.addObj(o); this.ready = false; this.pend = []; this.snaps = []; this.doubles.clear(); this.body = this.xray = null; this.bodyW = this.bodyChar = ''; this.phase = 'wait'; this.input.yaw = this.map.spawns[this.you].yaw; this.input.pitch = 0; this.hud.begin(this);
@@ -109,19 +110,25 @@ export class Game {
   // ---------- local simulation ----------
   private tick() {
     const inp = this.input; let bits = inp.bits(); if (this.phase === 'build') bits &= ~(B.FIRE | B.ALT | B.RELOAD); else if (inp.touch && this.s.autofire && this.wantFire && (weaponOf(this.me).auto || !(this.me.prev & B.FIRE))) bits |= B.FIRE;
+    if (inp.touch && this.s.autoLean && MOVE.lean && bits & B.ALT && !(bits & (B.LEANL | B.LEANR))) bits |= this.corner();
     const c: Cmd = { s: ++this.seq, b: bits, y: inp.yaw, p: inp.pitch, v: this.rk, w: inp.slot }; inp.slot = -1; this.prev = clonePlayer(this.me); const o = newOut(), p = this.me, was = p.slot;
     if (this.phase === 'live' && p.ammo[p.slot] === 0 && p.reserve[p.slot] === 0 && c.w < 0 && p.slot < 2) c.w = p.slot === 0 && p.ammo[1] + p.reserve[1] > 0 ? 1 : 2;
     stepPlayer(p, c, this.env(), o); for (let i = 0; i < o.shots; i++) this.localShot(c.s);
     const did = o.dashed ? 'dash' : o.use >= 0 ? actOf(p, o.use, this.out) : null; if (did) { this.vm.act(did); this.lastAct = { id: did, at: performance.now() }; } // at once, without waiting for the referee
-    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone) s.done('reload'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
+    const s = this.snd; if (o.stepped && p.duck < 0.5) s.step(null, p.char === 'wisp' && ultOn(p) ? 0.15 : p.sprint ? 1.1 : 0.8, p.y > 60 && this.map.id === 'overpass'); if (o.landed > 180) { s.play('land', null, Math.min(1, o.landed / 500)); this.vmDip(o.landed); } if (o.jumped || o.vaulted) s.play('jump', null, 0.7); if (o.slid) s.play('slide', null, 0.8); if (o.dashed) s.play('dash'); if (o.drew || p.slot !== was) s.play('draw'); if (o.reloadShell) s.play('shell'); if (o.reloadDone) s.done('reload'); if (o.reloadDone && weaponOf(p).id === 'longrifle') s.play('boltShut'); if (o.dry) s.play('dry');
     const w = weaponOf(p); if (o.reloadStart) { this.reloadStage = 1; if (w.id === 'longrifle') s.play('boltOpen'); else if (!w.shellReload) s.play(w.id === 'revolver' ? 'casings' : w.id === 'ricochet' ? 'hinge' : w.id === 'smg' ? 'boltOpen' : 'out'); } if (p.reloadT <= 0) this.reloadStage = 0; else if (!w.shellReload) { const t = 1 - p.reloadT / w.reload; if (this.reloadStage === 1 && t > 0.58) { this.reloadStage = 2; s.play(w.id === 'ricochet' ? 'round' : 'in'); } if (this.reloadStage === 2 && t > 0.8) { this.reloadStage = 3; s.play(w.id === 'revolver' ? 'spin' : w.id === 'ricochet' ? 'snap' : w.id === 'smg' ? 'slap' : 'rack'); } }
     this.pend.push(c); if (this.pend.length > 128) this.pend.shift(); this.link.send({ t: 'c', c: [c] }); this.link.step?.();
+  }
+  /** Touch only: which way to lean when cover blocks the view ahead and a lean would clear it. */
+  private corner(): number {
+    const p = this.me, d = dirFrom(p.yaw, p.pitch), far = (lean: number) => { const e = eyePos({ ...p, lean }), t = this.world.trace(e.x, e.y, e.z, e.x + d.x * 700, e.y + d.y * 700, e.z + d.z * 700, 0, 0, tr); return t.solid ? 0 : t.t * 700; };
+    const now = far(0); if (now > 130) return 0; const l = far(-1), r = far(1); return Math.max(l, r) < now + 200 ? 0 : l > r ? B.LEANL : B.LEANR;
   }
   private dip = 0; private vmDip(v: number) { this.dip = Math.min(8, v / 70); this.vm.land(v); }
   private out: Out = (k) => !!this.snap?.en.some((e) => e[1] === k && e[2] === this.you);
   private held(): ActId | null { const b = this.me.prev; return this.phase === 'live' ? heldAct(this.me, [!!(b & B.G1), !!(b & B.G2), !!(b & B.ABILITY)], this.out) : null; }
   private localShot(seq: number) {
-    const p = this.me, w = weaponOf(p), eye = new T.Vector3(p.x, eyeOf(p), p.z); this.vm.fire(w.quiet); this.snd.shot(w.id, null, w.quiet);
+    const p = this.me, w = weaponOf(p), at = eyePos(p), eye = new T.Vector3(at.x, at.y, at.z); this.vm.fire(w.quiet); this.snd.shot(w.id, null, w.quiet);
     if (w.id !== 'blade') { const m = this.vm.muzzleWorld(this.cam, new T.Vector3()); if (!w.quiet) this.fx.muzzle(m, 10, true); const t = TRACER[w.id]; if (t && !w.quiet) for (let i = 0; i < w.pellets; i++) { const d = shotDir(p, Math.random() * 6.28, currentSpread(p) * Math.sqrt(Math.random())), h = this.world.trace(eye.x, eye.y, eye.z, eye.x + d.x * 3000, eye.y + d.y * 3000, eye.z + d.z * 3000, 0, 0, tr, bulletFilter); this.fx.tracer(m, new T.Vector3(h.x, h.y, h.z), t[0], t[1], w.id === 'longrifle' ? 0.3 : 0.08); } }
     applyKick(p, seq); this.shake = Math.min(1, this.shake + { shotgun: 0.16, longrifle: 0.2, revolver: 0.12 }[w.id as string]! || 0);
   }
@@ -150,16 +157,18 @@ export class Game {
 
   // ---------- drawing ----------
   private rivalAt(): Rival | null {
-    const q = this.snaps; if (!q.length) return null; const k = this.rk; for (let i = q.length - 1; i > 0; i--) if (q[i - 1].k <= k) { const a = q[i - 1], b = q[i], f = clamp((k - a.k) / (b.k - a.k), 0, 1.5); const L = (n: 'x' | 'y' | 'z' | 'vx' | 'vz' | 'pitch' | 'duck' | 'scope' | 'load' | 'draw') => lerp(a.op[n], b.op[n], f); return { ...b.op, x: L('x'), y: L('y'), z: L('z'), vx: L('vx'), vz: L('vz'), pitch: L('pitch'), duck: L('duck'), yaw: a.op.yaw + wrap(b.op.yaw - a.op.yaw) * f, act: a.op.act && [a.op.act[0], a.op.act[1] + (k - a.k) * DT], load: b.op.load < a.op.load ? b.op.load : L('load'), draw: b.op.draw > a.op.draw ? b.op.draw : L('draw') }; } return q[0].op;
+    const q = this.snaps; if (!q.length) return null; const k = this.rk; for (let i = q.length - 1; i > 0; i--) if (q[i - 1].k <= k) { const a = q[i - 1], b = q[i], f = clamp((k - a.k) / (b.k - a.k), 0, 1.5); const L = (n: 'x' | 'y' | 'z' | 'vx' | 'vz' | 'pitch' | 'duck' | 'scope' | 'lean' | 'sprintT' | 'load' | 'draw') => lerp(a.op[n], b.op[n], f); return { ...b.op, x: L('x'), y: L('y'), z: L('z'), vx: L('vx'), vz: L('vz'), pitch: L('pitch'), duck: L('duck'), scope: L('scope'), lean: L('lean'), sprintT: L('sprintT'), yaw: a.op.yaw + wrap(b.op.yaw - a.op.yaw) * f, act: a.op.act && [a.op.act[0], a.op.act[1] + (k - a.k) * DT], load: b.op.load < a.op.load ? b.op.load : L('load'), draw: b.op.draw > a.op.draw ? b.op.draw : L('draw') }; } return q[0].op;
   }
   frame(dt: number, w: number, h: number) {
     if (!this.stage) return; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; const run = this.ready && !this.paused;
     if (run) { this.acc = Math.min(this.acc + dt, 0.12); while (this.acc >= DT) { this.acc -= DT; if (this.ready) this.tick(); else { this.link.step?.(); } } } else if (!this.paused) { this.acc += dt; while (this.acc >= DT) { this.acc -= DT; this.link.step?.(); } }
     if (!this.me) return; const last = this.snap?.k ?? 0, delay = this.link.local ? 1 : this.snapEvery * 1.5 + 1.5, want = last - delay; if (!this.paused) this.rk += dt * TICK; const off = want - this.rk; if (Math.abs(off) > 24) this.rk = want; else this.rk += off * Math.min(1, dt * (this.link.local ? 20 : 3));
-    const a = this.ready ? clamp(this.acc / DT, 0, 1) : 1, p = this.me, q = this.prev, e = this.err; e.multiplyScalar(Math.exp(-dt * 14)); this.dip *= Math.exp(-dt * 9); this.shake *= Math.exp(-dt * 6);
-    let x = lerp(q.x, p.x, a) + e.x, y = lerp(eyeOf(q), eyeOf(p), a) + e.y, z = lerp(q.z, p.z, a) + e.z; if (this.step === 0 || Math.abs(y - this.step) > 30 || !p.ground) this.step = y; else this.step += (y - this.step) * Math.min(1, dt * 28); y = this.step - this.dip; // smooths stairs
-    const c = this.cam, op = this.rivalAt(), W = weaponOf(p), base = 2 * Math.atan(Math.tan((this.s.fov * Math.PI) / 360) * 0.5625), zoom = W.zoom && p.scope > 0 ? lerp(1, W.zoom, p.scope) : 1, fov = 2 * Math.atan(Math.tan(base / 2) / zoom); this.input.scale = zoom > 1.05 ? (this.s.scopeSens / zoom) : 1;
-    const side = clamp(((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 300) * -0.012, -0.02, 0.02) - (p.slideT > 0 ? 0.05 : 0); this.roll += (side - this.roll) * Math.min(1, dt * 9); const sh = this.shake * 0.02, live = p.alive || this.phase === 'build';
+    const a = this.ready ? clamp(this.acc / DT, 0, 1) : 1, p = this.me, q = this.prev, e = this.err, P = eyePos(p), Q = eyePos(q); e.multiplyScalar(Math.exp(-dt * 14)); this.dip *= Math.exp(-dt * 9); this.shake *= Math.exp(-dt * 6);
+    let x = lerp(Q.x, P.x, a) + e.x, y = lerp(Q.y, P.y, a) + e.y, z = lerp(Q.z, P.z, a) + e.z; if (this.step === 0 || Math.abs(y - this.step) > 30 || !p.ground) this.step = y; else this.step += (y - this.step) * Math.min(1, dt * 28); y = this.step - this.dip; // smooths stairs
+    // Steps are felt in the view: a small rise and fall that aiming and the setting take away
+    const pace = p.ground && p.slideT <= 0 && MOVE.aiming ? clamp(Math.hypot(p.vx, p.vz) / 300, 0, 1) * this.s.bob * (1 - 0.8 * p.scope) : 0; this.bob += (pace - this.bob) * Math.min(1, dt * 8); this.stride += dt * (8 + 5 * p.sprintT); y -= Math.abs(Math.sin(this.stride)) * 1.5 * this.bob;
+    const c = this.cam, op = this.rivalAt(), W = weaponOf(p), base = 2 * Math.atan(Math.tan((this.s.fov * Math.PI) / 360) * 0.5625), zoom = W.zoom && p.scope > 0 ? lerp(1, W.zoom, p.scope) : 1, fov = 2 * Math.atan(Math.tan(base / 2) / zoom); this.input.scale = zoom > 1.6 || !MOVE.aiming ? (zoom > 1.05 ? this.s.scopeSens / zoom : 1) : 1 / zoom;
+    const side = clamp(((p.vx * Math.cos(p.yaw) - p.vz * Math.sin(p.yaw)) / 300) * -0.012, -0.02, 0.02) - (p.slideT > 0 ? 0.05 : 0) - p.lean * 0.16 + (p.vaultT > 0 ? 0.05 : 0) + Math.sin(this.stride) * 0.004 * this.bob; this.roll += (side - this.roll) * Math.min(1, dt * 9); const sh = this.shake * 0.02, live = p.alive || this.phase === 'build';
     if (this.deadT > 0 && !p.alive) { this.deadT += dt; const k = Math.min(1, this.deadT / 0.7); y = lerp(y, p.y + 18, k * k); const t = op ?? { x: 0, y: 0, z: 0 }; const wy = yawTo(t.x - x, t.z - z), wp = pitchTo(t.x - x, t.y + 40 - y, t.z - z); if (this.deadT > 0.5) { this.input.yaw = wrap(this.input.yaw + wrap(wy - this.input.yaw) * Math.min(1, dt * 4)); this.input.pitch += (wp - this.input.pitch) * Math.min(1, dt * 4); } this.roll = k * 0.35; }
     c.position.set(x, y, z); c.rotation.set(this.input.pitch + p.punchP + (Math.random() - 0.5) * sh, this.input.yaw + p.punchY + (Math.random() - 0.5) * sh, this.roll, 'YXZ'); c.fov = (fov * 180) / Math.PI; c.aspect = w / h; c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fx.setScale(this.r.domElement.height, c.fov); this.snd.listener(x, y, z, this.input.yaw);
     this.drawRival(op, dt); this.drawDoubles(op, dt); if (run) this.preview(dt); if (this.input.touch) this.assist(op, dt);
