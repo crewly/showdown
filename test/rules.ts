@@ -9,6 +9,7 @@ import { rng } from '../shared/math.ts';
 import { LAYERS, Nav } from '../shared/nav.ts';
 import { brushesFor, BUILD_KINDS, DRUM, OBJECTS, SPAN } from '../shared/objects.ts';
 import { applyKick, B, clonePlayer, newOut, newPlayer, stepPlayer, type Cmd, type PState, type StepEnv } from '../shared/player.ts';
+import { checkPlacement } from '../shared/placement.ts';
 import { snapPlacement } from '../shared/snap.ts';
 import { boxBrush, World } from '../shared/world.ts';
 
@@ -68,6 +69,13 @@ test('no set of placements, however hostile, seals anything', () => {
       const q = snapPlacement({ kind, x, y, z, rot: 3 * Math.floor(r() * 8) }, m.placeCtx(s, true)).ask; if (m.place(s, kind, q.x, q.y, q.z, q.rot)) made++; }
     RULES.maxObjects = 5; assert.equal(escapes(m), base, `${id} seed ${seed}`); const a = m.nav.start[0], b = m.nav.start[1]; assert.ok(m.nav.path(a, b, () => 0), 'route between spawns'); for (const o of m.objects.values()) for (const z of m.map.protect) assert.ok(!(o.x > z.x0 && o.x < z.x1 && o.z > z.z0 && o.z < z.z1), 'inside a protected area');
   } } assert.ok(made > 300, `only ${made} placed`); console.log(`     ${made} objects placed`);
+});
+test('a piece that would leave a hole too small to walk out of is refused, whichever comes last', () => {
+  const at: [any, number, number, number][] = [['bars', -332, 181.75, 6], ['slit', -239, 126.75, 0], ['wall', -278, 81.5, 22]]; // together they fence in a patch of floor beside the spawn's block on Kiln
+  for (const order of [[0, 1, 2], [2, 0, 1], [1, 0, 2]]) {
+    const m = live('kiln'), s = m.seats[0], tried = order.map((i) => { const [kind, x, z, rot] = at[i]; s.placeCredit = 5; const r = checkPlacement({ kind, x, y: 0, z, rot }, m.placeCtx(s, true)); if (r.ok) assert.ok(m.place(s, kind, x, 0, z, rot), 'the referee agrees'); return r.ok ? '' : r.why; });
+    assert.deepEqual(tried.slice(0, 2), ['', '']); assert.match(tried[2], /hole/);
+  }
 });
 // The gaps between fixed cover that are meant to take a piece: [x, z, rotation]. 6 stands along z, 0 along x
 const GAPS: Record<string, [number, number, number][]> = {
