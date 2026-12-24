@@ -2,6 +2,7 @@
 // preview, and the server runs it again on every request, in the build phase and in the middle of a round.
 import { HULL, RULES } from './config.ts';
 import { DEG } from './math.ts';
+import { leavesHole } from './holes.ts';
 import type { MapDef } from './maps.ts';
 import type { Nav } from './nav.ts';
 import { brushesFor, OBJECTS, ROT_STEPS, type ObjKind, type Placed } from './objects.ts';
@@ -23,7 +24,7 @@ export type Verdict = { ok: true; obj: Placed } | { ok: false; why: string; y: n
 export function checkPlacement(a: PlaceAsk, c: PlaceCtx): Verdict {
   const r = fits(a, c);
   if (!r.ok || c.map.open) return r;
-  const why = c.nav.audit(brushesFor(r.obj), c.players);
+  const parts = brushesFor(r.obj), why = c.nav.audit(parts, c.players) ?? (leavesHole(c.nav, c.world, parts, r.obj.y, c.players) ? 'Would leave a hole to get stuck in' : null);
   return why ? { ok: false, why, y: r.obj.y } : r;
 }
 /** Everything but the check that all routes stay open, which is by far the slowest part. */
